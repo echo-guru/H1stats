@@ -45,6 +45,21 @@ Health: http://localhost:5002/api/health
 
 Configure SQL connection in `backend/src/H1Stats.Api/appsettings.Development.json`.
 
+### Medications (AMT lookup)
+
+The **Medications** menu searches the Australian Medicines Terminology through a FHIR terminology
+server (Ontoserver), proxied by `api/medications`. The `Amt` section of `appsettings.json` defaults to
+the public CSIRO demonstration server so it works out of the box, but that server is rate limited and has
+no service guarantee. For daily clinical use, register for free NCTS client credentials and set:
+
+| Setting (`Amt:*`) | Environment variable | Value |
+| --- | --- | --- |
+| `BaseUrl` | `AMT_BASE_URL` | `https://api.healthterminologies.gov.au/integration/v2/fhir` |
+| `ClientId` | `AMT_CLIENT_ID` | NCTS client id |
+| `ClientSecret` | `AMT_CLIENT_SECRET` | NCTS client secret |
+
+Credentials stay on the server and are never sent to the browser.
+
 ## Project Structure
 
 ```

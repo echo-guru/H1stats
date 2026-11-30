@@ -8,6 +8,7 @@ public static class AppModules
     public const string Operations = "operations";
     public const string Quality = "quality";
     public const string Research = "research";
+    public const string Medications = "medications";
     public const string Finance = "finance";
 }
 

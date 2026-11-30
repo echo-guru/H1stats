@@ -6,6 +6,7 @@ export type AppModule =
   | 'operations'
   | 'quality'
   | 'research'
+  | 'medications'
   | 'workllists'
   | 'sandbox'
   | 'finance'
@@ -17,6 +18,7 @@ export const ALL_MODULES: AppModule[] = [
   'operations',
   'quality',
   'research',
+  'medications',
   'workllists',
   'sandbox',
   'finance',
@@ -29,6 +31,7 @@ export const MODULE_LABELS: Record<AppModule, string> = {
   operations: 'Operations',
   quality: 'Quality',
   research: 'Research',
+  medications: 'Medications',
   workllists: 'Worklists',
   sandbox: 'SandBox',
   finance: 'Finance',
@@ -52,6 +55,8 @@ const PATH_MODULE_MAP: { prefix: string; module: AppModule }[] = [
 ]
 
 export function canAccessPath(path: string, perms: UserPermissions): boolean {
+  // Medication lookup is a reference tool with no patient data: open to every signed-in user.
+  if (path === '/medications' || path.startsWith('/medications/')) return true
   if (path === '/research' || path.startsWith('/research/')) return perms.isSuperAdmin
   if (path === '/workllists' || path.startsWith('/workllists/')) return perms.isSuperAdmin
   if (path === '/sandbox' || path.startsWith('/sandbox/')) return perms.isSuperAdmin

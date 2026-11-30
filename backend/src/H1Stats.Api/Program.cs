@@ -1,6 +1,7 @@
 using H1Stats.Core.Configuration;
 using H1Stats.Core.Interfaces;
 using H1Stats.Core.Modules;
+using H1Stats.Infrastructure.Amt;
 using H1Stats.Infrastructure.Auth;
 using H1Stats.Infrastructure.Data;
 using H1Stats.Infrastructure.Llm;
@@ -16,6 +17,11 @@ builder.Services.Configure<ResearchLlmSettings>(options =>
 {
     builder.Configuration.GetSection(ResearchLlmSettings.SectionName).Bind(options);
     ResearchLlmSettings.ApplyEnvironmentOverrides(options);
+});
+builder.Services.Configure<AmtSettings>(options =>
+{
+    builder.Configuration.GetSection(AmtSettings.SectionName).Bind(options);
+    AmtSettings.ApplyEnvironmentOverrides(options);
 });
 builder.Services.Configure<ResearchSlackSettings>(options =>
 {
@@ -68,6 +74,11 @@ builder.Services.AddHttpClient<IResearchLlmClient, ResearchLlmClient>((sp, clien
     client.Timeout = TimeSpan.FromSeconds(timeout);
 });
 builder.Services.AddHttpClient<IResearchSlackClient, ResearchSlackClient>();
+builder.Services.AddHttpClient<IAmtService, AmtService>((sp, client) =>
+{
+    var settings = sp.GetRequiredService<IOptions<AmtSettings>>().Value;
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(settings.TimeoutSeconds, 5, 120));
+});
 builder.Services.AddHostedService<ResearchDailySlackHostedService>();
 
 builder.Services.AddControllers();

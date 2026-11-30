@@ -11,6 +11,7 @@ import {
   Microscope,
   ClipboardList,
   FlaskConical,
+  Pill,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import type { AppModule } from '../utils/permissions'
@@ -21,6 +22,8 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>
   module: AppModule
   superAdminOnly?: boolean
+  /** Reference tools with no patient data: shown to every signed-in user regardless of module list. */
+  openToAll?: boolean
   children?: { path: string; label: string }[]
 }
 
@@ -50,6 +53,13 @@ const NAV_ITEMS: NavItem[] = [
       { path: '/clinical/referrers-decline-cm2', label: 'Referrers Decline by Quarter - CM2' },
       { path: '/clinical/referrer-history-cm2', label: 'Search by referrer/practice' },
     ],
+  },
+  {
+    path: '/medications',
+    label: 'Medications',
+    icon: Pill,
+    module: 'medications',
+    openToAll: true,
   },
   {
     path: '/research',
@@ -96,6 +106,7 @@ export default function Navigation() {
 
   const visibleItems = NAV_ITEMS.filter((item) => {
     if (item.superAdminOnly) return isSuperAdmin
+    if (item.openToAll) return true
     return isAdmin || modules.includes(item.module)
   })
 

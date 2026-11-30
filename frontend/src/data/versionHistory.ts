@@ -6,9 +6,21 @@ export interface VersionEntry {
 }
 
 /** Current product version shown in Settings and System Health. */
-export const APP_VERSION = '1.10.0'
+export const APP_VERSION = '1.11.0'
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.11.0',
+    date: '30 Nov 2026',
+    title: 'Medications — Australian Medicines Terminology lookup',
+    changes: [
+      'New Medications menu item, available to every signed-in user: search the Australian Medicines Terminology (AMT) by medicine, brand, strength, dose form or pack, or paste an AMT/SNOMED code. Each search queries the live terminology server, so results follow the latest AMT release.',
+      'Results are grouped by medicine, generic product, brand, branded product and pack, with match highlighting, type filters and paging.',
+      'Each medicine shows its dose form, drug class (for example beta blocker or ACE inhibitor, where AMT records one), active ingredients with strength, and linked generic equivalents, brands and packs. AMT does not contain dosing or indications.',
+      'Medication list below the search: press + on a medicine, or a Common button (aspirin, rosuvastatin, ezetimibe, amlodipine, tirzepatide, telmisartan, atorvastatin, metoprolol, puffers). The sentence is comma-separated, sorted in Holter/SE order, editable, and ends with a full stop. Copy pastes it into CM2.',
+      'Searches the CSIRO Ontoserver by default; set the NCTS credentials in the Amt settings for daily use.',
+    ],
+  },
   {
     version: '1.10.0',
     date: '29 Oct 2026',

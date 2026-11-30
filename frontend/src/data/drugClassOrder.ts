@@ -1,0 +1,159 @@
+/**
+ * Order in which medications appear in the Medication list sentence (first = listed first).
+ *
+ * This is the Holter / SE medication order. To re-order, move whole entries up or down. To change what
+ * belongs in a category, edit its `keywords` (ingredient / medicine names) or `classes` (the "Drug class"
+ * label shown on the Medications page).
+ *
+ * A medication goes in the first category (top to bottom) that it matches:
+ *  - `keywords`: matches the START of a word in the medicine name or any of its ingredients,
+ *    case-insensitive. "vitamin" matches "Vitamin D3" and "vitamins"; "apixaban" matches "Apixaban 5 mg tablet".
+ *  - `classes`: matches the AMT "Drug class" label exactly (case-insensitive). AMT's class data is patchy,
+ *    so keywords are what really do the work; classes just catch drugs not listed by name.
+ * A medication that matches nothing goes in the category marked `fallback` ("Other prescriptions").
+ */
+export interface MedicationCategory {
+  label: string
+  keywords?: string[]
+  classes?: string[]
+  /** Where medications that match no other category are placed. Exactly one category should set this. */
+  fallback?: boolean
+}
+
+export const MEDICATION_ORDER: MedicationCategory[] = [
+  {
+    label: 'Anti-coagulants',
+    keywords: [
+      'warfarin', 'apixaban', 'eliquis', 'rivaroxaban', 'xarelto', 'dabigatran', 'pradaxa', 'edoxaban', 'lixiana',
+      'enoxaparin', 'clexane', 'heparin', 'dalteparin', 'fondaparinux',
+    ],
+  },
+  {
+    label: 'Beta-blockers',
+    classes: ['Beta blocker'],
+    keywords: [
+      'metoprolol', 'bisoprolol', 'atenolol', 'carvedilol', 'nebivolol', 'propranolol', 'sotalol', 'labetalol',
+      'oxprenolol', 'pindolol', 'acebutolol', 'nadolol', 'timolol',
+    ],
+  },
+  {
+    label: 'Calcium channel blocker (Verapamil / Diltiazem / Cardizem)',
+    keywords: ['verapamil', 'diltiazem', 'cardizem', 'isoptin', 'anpec', 'veracaps'],
+  },
+  {
+    label: 'Anti-arrhythmics',
+    keywords: [
+      'digoxin', 'lanoxin', 'amiodarone', 'cordarone', 'flecainide', 'tambocor', 'propafenone', 'rythmonorm',
+      'dronedarone', 'multaq', 'disopyramide', 'quinidine', 'mexiletine', 'procainamide', 'ivabradine', 'procoralan',
+    ],
+  },
+  {
+    label: 'Anti-hypertensives',
+    classes: ['ACE inhibitor', 'ARB (angiotensin II receptor blocker)'],
+    keywords: [
+      'amlodipine', 'felodipine', 'nifedipine', 'lercanidipine', 'lacidipine', 'nimodipine',
+      'prazosin', 'doxazosin', 'terazosin', 'clonidine', 'moxonidine', 'methyldopa', 'hydralazine', 'minoxidil',
+      'sacubitril', 'entresto', 'aliskiren',
+      // ACE inhibitors / ARBs by name, in case AMT has no class for them
+      'pril', 'sartan',
+    ],
+  },
+  {
+    label: 'Other anti-platelet',
+    keywords: [
+      'clopidogrel', 'plavix', 'iscover', 'aspirin', 'cartia', 'astrix', 'ticagrelor', 'brilinta', 'prasugrel',
+      'effient', 'dipyridamole', 'persantin', 'aggrenox', 'cilostazol',
+    ],
+  },
+  {
+    label: 'Diuretics',
+    keywords: [
+      'furosemide', 'frusemide', 'lasix', 'spironolactone', 'aldactone', 'eplerenone', 'inspra', 'hydrochlorothiazide',
+      'indapamide', 'natrilix', 'chlorthalidone', 'amiloride', 'bumetanide', 'torsemide', 'metolazone', 'chlorothiazide',
+    ],
+  },
+  {
+    label: 'Cholesterol',
+    classes: ['Statin'],
+    keywords: [
+      'atorvastatin', 'lipitor', 'rosuvastatin', 'crestor', 'simvastatin', 'zocor', 'pravastatin', 'pravachol', 'fluvastatin',
+      'pitavastatin', 'ezetimibe', 'ezetrol', 'fenofibrate', 'gemfibrozil', 'cholestyramine', 'colestipol',
+      'evolocumab', 'repatha', 'alirocumab', 'praluent', 'bempedoic', 'nexletol', 'inclisiran', 'omega-3', 'fish oil',
+    ],
+  },
+  {
+    label: 'Diabetes',
+    keywords: [
+      'metformin', 'diabex', 'glucophage', 'gliclazide', 'glimepiride', 'glipizide', 'glibenclamide', 'pioglitazone',
+      'acarbose', 'sitagliptin', 'januvia', 'linagliptin', 'trajenta', 'vildagliptin', 'saxagliptin', 'alogliptin',
+      'empagliflozin', 'jardiance', 'dapagliflozin', 'forxiga', 'canagliflozin', 'ertugliflozin',
+      'semaglutide', 'ozempic', 'liraglutide', 'victoza', 'dulaglutide', 'trulicity', 'exenatide', 'tirzepatide', 'mounjaro',
+      'insulin',
+    ],
+  },
+  {
+    label: 'Other prescriptions',
+    fallback: true,
+  },
+  {
+    label: 'Vitamins / Minerals',
+    keywords: [
+      'vitamin', 'colecalciferol', 'cholecalciferol', 'calcitriol', 'ergocalciferol', 'folic', 'folate', 'cyanocobalamin',
+      'thiamine', 'pyridoxine', 'riboflavin', 'niacin', 'ascorbic', 'iron', 'ferrous', 'ferric', 'magnesium', 'calcium',
+      'zinc', 'selenium', 'multivitamin', 'coenzyme q10', 'ubiquinone',
+    ],
+  },
+]
+
+/**
+ * One-click adds shown under the medication list, so common medicines do not need a search.
+ * The label is written into the sentence as-is. "Puffers" is the clinic shorthand, not an AMT name.
+ * Order here is the order of the buttons. The sentence still sorts by MEDICATION_ORDER.
+ */
+export const FREQUENT_MEDICATIONS: string[] = [
+  'Aspirin',
+  'Rosuvastatin',
+  'Ezetimibe',
+  'Amlodipine',
+  'Tirzepatide',
+  'Telmisartan',
+  'Atorvastatin',
+  'Metoprolol',
+  'Puffers',
+]
+
+export interface DrugClassLike {
+  label: string
+  term: string
+}
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Does `keyword` appear at the start of a word in `text`? (Short stems like "pril" match anywhere in a word.) */
+function keywordMatches(text: string, keyword: string): boolean {
+  const k = keyword.trim().toLowerCase()
+  if (!k) return false
+  // "pril" / "sartan" are stems that END drug names (ramipril, losartan).
+  if (k === 'pril' || k === 'sartan') return new RegExp(`${escapeRegex(k)}\\b`, 'i').test(text)
+  return new RegExp(`(^|[^a-z0-9])${escapeRegex(k)}`, 'i').test(text)
+}
+
+/**
+ * Sort rank for a medication: the position of the first category in MEDICATION_ORDER it matches.
+ * `names` are the texts to match keywords against (medicine name, ingredient names, ...).
+ */
+export function rankForMedication(classes: DrugClassLike[], names: string[]): number {
+  const labels = classes.map((c) => c.label.trim().toLowerCase())
+  const haystack = names.filter(Boolean).join(' | ')
+
+  let fallback = MEDICATION_ORDER.findIndex((c) => c.fallback)
+  if (fallback < 0) fallback = MEDICATION_ORDER.length
+
+  for (let i = 0; i < MEDICATION_ORDER.length; i++) {
+    const cat = MEDICATION_ORDER[i]
+    if (cat.fallback) continue
+    if (cat.classes?.some((c) => labels.includes(c.trim().toLowerCase()))) return i
+    if (cat.keywords?.some((k) => keywordMatches(haystack, k))) return i
+  }
+  return fallback
+}
