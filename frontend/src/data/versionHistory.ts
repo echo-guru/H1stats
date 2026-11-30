@@ -6,9 +6,20 @@ export interface VersionEntry {
 }
 
 /** Current product version shown in Settings and System Health. */
-export const APP_VERSION = '1.11.0'
+export const APP_VERSION = '1.12.0'
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.12.0',
+    date: '30 Nov 2026',
+    title: 'Medication settings',
+    changes: [
+      'Settings → Medication settings has a Common medications tab. Add, edit, reorder, or remove the one-click buttons. The list is shared by everyone using Medications.',
+      'Medication settings has a Class order tab. Move the Holter/SE classes up or down. The medication list uses that order for everyone.',
+      'The Medications search no longer has type filter buttons or the “Start typing to search the AMT” panel. Every search covers all AMT types.',
+      'Medicine details no longer show the AMT ID or its copy button.',
+    ],
+  },
   {
     version: '1.11.0',
     date: '30 Nov 2026',

@@ -43,6 +43,8 @@ builder.Services.AddSingleton<ModuleRegistry>(_ => new ModuleRegistry([
 
 // Dependency injection
 var usersFilePath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "users.json");
+var medicationSettingsPath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "medication-settings.json");
+builder.Services.AddSingleton<IMedicationSettingsStore>(_ => new MedicationSettingsStore(medicationSettingsPath));
 var studiesFilePath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "research-studies.json");
 var screeningResultsFilePath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "research-screening-results.json");
 builder.Services.AddSingleton<IAuthService>(_ => new AuthService(usersFilePath));

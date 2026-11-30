@@ -106,9 +106,10 @@ export const MEDICATION_ORDER: MedicationCategory[] = [
 ]
 
 /**
- * One-click adds shown under the medication list, so common medicines do not need a search.
- * The label is written into the sentence as-is. "Puffers" is the clinic shorthand, not an AMT name.
- * Order here is the order of the buttons. The sentence still sorts by MEDICATION_ORDER.
+ * Built-in common medications, used until Settings → Medication settings has been saved
+ * and whenever that list cannot be loaded. The saved list replaces this one for everyone.
+ * "Puffers" is the clinic shorthand, not an AMT name. Button order follows the saved list.
+ * The sentence still sorts by MEDICATION_ORDER.
  */
 export const FREQUENT_MEDICATIONS: string[] = [
   'Aspirin',
@@ -139,18 +140,44 @@ function keywordMatches(text: string, keyword: string): boolean {
 }
 
 /**
- * Sort rank for a medication: the position of the first category in MEDICATION_ORDER it matches.
+ * Reorder the built-in categories to match a saved label list. Unknown labels are ignored.
+ * Categories missing from the saved list keep their built-in position at the end.
+ */
+export function applyClassOrder(labels: string[]): MedicationCategory[] {
+  const byLabel = new Map(MEDICATION_ORDER.map((c) => [c.label.trim().toLowerCase(), c]))
+  const used = new Set<string>()
+  const ordered: MedicationCategory[] = []
+  for (const raw of labels) {
+    const key = raw.trim().toLowerCase()
+    const cat = byLabel.get(key)
+    if (!cat || used.has(key)) continue
+    used.add(key)
+    ordered.push(cat)
+  }
+  for (const cat of MEDICATION_ORDER) {
+    const key = cat.label.trim().toLowerCase()
+    if (!used.has(key)) ordered.push(cat)
+  }
+  return ordered
+}
+
+/**
+ * Sort rank for a medication: the position of the first category it matches.
  * `names` are the texts to match keywords against (medicine name, ingredient names, ...).
  */
-export function rankForMedication(classes: DrugClassLike[], names: string[]): number {
+export function rankForMedication(
+  classes: DrugClassLike[],
+  names: string[],
+  order: MedicationCategory[] = MEDICATION_ORDER,
+): number {
   const labels = classes.map((c) => c.label.trim().toLowerCase())
   const haystack = names.filter(Boolean).join(' | ')
 
-  let fallback = MEDICATION_ORDER.findIndex((c) => c.fallback)
-  if (fallback < 0) fallback = MEDICATION_ORDER.length
+  let fallback = order.findIndex((c) => c.fallback)
+  if (fallback < 0) fallback = order.length
 
-  for (let i = 0; i < MEDICATION_ORDER.length; i++) {
-    const cat = MEDICATION_ORDER[i]
+  for (let i = 0; i < order.length; i++) {
+    const cat = order[i]
     if (cat.fallback) continue
     if (cat.classes?.some((c) => labels.includes(c.trim().toLowerCase()))) return i
     if (cat.keywords?.some((k) => keywordMatches(haystack, k))) return i

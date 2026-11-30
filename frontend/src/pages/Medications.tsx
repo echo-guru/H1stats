@@ -1,7 +1,14 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Check, ChevronRight, ClipboardList, Copy, Info, Loader2, Pill, Plus, Search, X } from 'lucide-react'
-import { FREQUENT_MEDICATIONS, MEDICATION_ORDER, rankForMedication } from '../data/drugClassOrder'
+import {
+  applyClassOrder,
+  FREQUENT_MEDICATIONS,
+  MEDICATION_ORDER,
+  rankForMedication,
+  type MedicationCategory,
+} from '../data/drugClassOrder'
+import { useAuth } from '../contexts/AuthContext'
 import {
   addSegment,
   formatMedicationName,
@@ -211,10 +218,10 @@ function TypeBadge({ type }: { type: ConceptType }) {
 }
 
 export default function Medications() {
+  const { isAdmin, modules } = useAuth()
+  const canEditCommon = isAdmin || modules.includes('administration')
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
-  const typeParam = params.get('type')
-  const typeFilter: ConceptType | null = isConceptType(typeParam) ? typeParam : null
   const selectedCode = params.get('code')
   const selectedTypeParam = params.get('ctype')
   const selectedType: ConceptType | null = isConceptType(selectedTypeParam) ? selectedTypeParam : null
@@ -225,17 +232,17 @@ export default function Medications() {
   const [groups, setGroups] = useState<SearchGroup[]>([])
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
-  const [loadingMore, setLoadingMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState<ConceptType | null>(null)
 
   const [detail, setDetail] = useState<ConceptDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
-
   const [builder, setBuilder] = useState<BuilderState>(EMPTY_BUILDER)
   const [adding, setAdding] = useState<Set<string>>(() => new Set())
   const [builderError, setBuilderError] = useState<string | null>(null)
   const [listCopied, setListCopied] = useState(false)
+  const [commonMedications, setCommonMedications] = useState<string[]>(FREQUENT_MEDICATIONS)
+  const [medicationOrder, setMedicationOrder] = useState<MedicationCategory[]>(MEDICATION_ORDER)
 
   const inputRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<number | null>(null)
@@ -264,6 +271,21 @@ export default function Medications() {
       .then((r) => (r.ok ? (r.json() as Promise<AmtStatus>) : null))
       .then((s) => setStatus(s))
       .catch(() => undefined)
+    fetch('/api/medications/settings', { signal: controller.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<{ commonMedications?: unknown; classOrder?: unknown }>) : null))
+      .then((data) => {
+        if (!data) return
+        if (Array.isArray(data.commonMedications)) {
+          setCommonMedications(
+            data.commonMedications.filter((n): n is string => typeof n === 'string' && n.trim().length > 0),
+          )
+        }
+        if (Array.isArray(data.classOrder)) {
+          const labels = data.classOrder.filter((n): n is string => typeof n === 'string' && n.trim().length > 0)
+          if (labels.length > 0) setMedicationOrder(applyClassOrder(labels))
+        }
+      })
+      .catch(() => undefined)
     return () => controller.abort()
   }, [])
 
@@ -272,7 +294,7 @@ export default function Medications() {
     setInput(q)
   }, [q])
 
-  // Search whenever the committed query or type filter changes.
+  // Search every AMT type whenever the committed query changes.
   useEffect(() => {
     const query = q.trim()
     if (query.length < 2) {
@@ -284,8 +306,7 @@ export default function Medications() {
     const controller = new AbortController()
     setSearching(true)
     setSearchError(null)
-    const qs = new URLSearchParams({ q: query, limit: String(typeFilter ? PAGE_SIZE : 10) })
-    if (typeFilter) qs.set('type', typeFilter)
+    const qs = new URLSearchParams({ q: query, limit: '10' })
     fetch(`/api/medications/search?${qs}`, { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(await readError(res))
@@ -301,7 +322,7 @@ export default function Medications() {
         if (!controller.signal.aborted) setSearching(false)
       })
     return () => controller.abort()
-  }, [q, typeFilter])
+  }, [q])
 
   // Load the selected concept.
   useEffect(() => {
@@ -344,7 +365,7 @@ export default function Medications() {
   const clearAll = () => {
     if (debounceRef.current) window.clearTimeout(debounceRef.current)
     setInput('')
-    updateParams({ q: null, type: null, code: null, ctype: null })
+    updateParams({ q: null, code: null, ctype: null })
     inputRef.current?.focus()
   }
 
@@ -352,39 +373,28 @@ export default function Medications() {
     updateParams({ code: c.code, ctype: c.type })
   }
 
-  const setTypeFilter = (type: ConceptType | null) => {
-    updateParams({ type }, true)
-  }
-
-  const loadMore = async () => {
-    if (!typeFilter || groups.length === 0) return
-    setLoadingMore(true)
+  const loadMore = async (type: ConceptType) => {
+    const group = groups.find((g) => g.type === type)
+    if (!group || loadingMore) return
+    setLoadingMore(type)
     try {
-      const group = groups[0]
       const qs = new URLSearchParams({
         q: q.trim(),
-        type: typeFilter,
+        type,
         offset: String(group.items.length),
         limit: String(PAGE_SIZE),
       })
       const res = await fetch(`/api/medications/search?${qs}`)
       if (!res.ok) throw new Error(await readError(res))
       const data = (await res.json()) as SearchResult
-      const more = data.groups[0]?.items ?? []
+      const more = data.groups.find((g) => g.type === type)?.items ?? data.groups[0]?.items ?? []
       setGroups((prev) =>
-        prev.length === 0 ? prev : [{ ...prev[0], items: [...prev[0].items, ...more] }],
+        prev.map((g) => (g.type === type ? { ...g, items: [...g.items, ...more] } : g)),
       )
     } catch (e) {
       setSearchError(e instanceof Error ? e.message : 'Could not load more results')
     } finally {
-      setLoadingMore(false)
-    }
-  }
-
-  const copyCode = async (code: string) => {
-    if (await copyToClipboard(code)) {
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1500)
+      setLoadingMore(null)
     }
   }
 
@@ -400,7 +410,7 @@ export default function Medications() {
   const addFrequent = (name: string) => {
     if (frequentInList(name)) return
     setBuilderError(null)
-    const rank = rankForMedication([], [name])
+    const rank = rankForMedication([], [name], medicationOrder)
     setBuilder((prev) => {
       const needle = name.trim().toLowerCase()
       if (prev.segments.some((s) => s.text.toLowerCase().includes(needle))) return prev
@@ -447,7 +457,7 @@ export default function Medications() {
       }
 
       const text = formatMedicationName(name)
-      const rank = rankForMedication(classes, matchNames)
+      const rank = rankForMedication(classes, matchNames, medicationOrder)
       setBuilder((prev) => {
         if (prev.segments.some((s) => codes.some((c) => s.codes.includes(c)))) return prev
         const segments = addSegment(prev.segments, makeSegment(text, codes, rank))
@@ -506,13 +516,6 @@ export default function Medications() {
     )
   }
 
-  const totalsByType = useMemo(() => {
-    const m = new Map<ConceptType, number>()
-    for (const g of groups) m.set(g.type, g.total)
-    return m
-  }, [groups])
-
-  const queryTooShort = q.trim().length < 2
   const hasResults = groups.some((g) => g.items.length > 0)
 
   return (
@@ -550,76 +553,6 @@ export default function Medications() {
           <span>{status.message}</span>
         </div>
       )}
-
-      <div className="bg-white rounded-lg border border-brand-primary-border shadow-sm p-4 space-y-3">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={input}
-            onChange={(e) => onInputChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                if (debounceRef.current) window.clearTimeout(debounceRef.current)
-                commitQuery(input)
-              }
-              if (e.key === 'Escape') clearAll()
-            }}
-            placeholder="Search e.g. metformin 500, Augmentin Duo, amoxicillin suspension — or paste an AMT/SNOMED code"
-            className="w-full border border-gray-300 rounded-lg pl-9 pr-9 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-primary"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {(input || selectedCode) && (
-            <button
-              type="button"
-              onClick={clearAll}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
-              aria-label="Clear search"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => setTypeFilter(null)}
-            className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
-              typeFilter === null
-                ? 'bg-brand-primary text-white border-brand-primary'
-                : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
-            }`}
-          >
-            All types
-          </button>
-          {ALL_TYPES.map((t) => {
-            const meta = TYPE_META[t]
-            const count = totalsByType.get(t)
-            const active = typeFilter === t
-            return (
-              <button
-                key={t}
-                type="button"
-                title={meta.description}
-                onClick={() => setTypeFilter(active ? null : t)}
-                className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
-                  active
-                    ? 'bg-brand-primary text-white border-brand-primary'
-                    : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
-                }`}
-              >
-                {meta.short}
-                {typeFilter === null && count !== undefined && (
-                  <span className="ml-1 opacity-70">{count.toLocaleString()}</span>
-                )}
-              </button>
-            )
-          })}
-        </div>
-      </div>
 
       <section
         aria-label="Medication list"
@@ -670,9 +603,16 @@ export default function Medications() {
         />
 
         <div>
-          <p className="text-xs font-medium text-gray-500 mb-1.5">Common</p>
+          <div className="flex items-center gap-2 mb-1.5">
+            <p className="text-xs font-medium text-gray-500">Common</p>
+            {canEditCommon && (
+              <Link to="/admin/medications" className="text-xs text-brand-primary hover:text-brand-accent">
+                Edit
+              </Link>
+            )}
+          </div>
           <div className="flex flex-wrap gap-1.5">
-            {FREQUENT_MEDICATIONS.map((name) => {
+            {commonMedications.map((name) => {
               const inList = frequentInList(name)
               return (
                 <button
@@ -703,10 +643,45 @@ export default function Medications() {
         )}
 
         <p className="text-xs text-gray-500">
-          Holter / SE order: {MEDICATION_ORDER.map((c) => c.label).join(' → ')}.
+          Holter / SE order: {medicationOrder.map((c) => c.label).join(' → ')}.
         </p>
       </section>
 
+      <div className="bg-white rounded-lg border border-brand-primary-border shadow-sm p-4">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={input}
+            onChange={(e) => onInputChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                if (debounceRef.current) window.clearTimeout(debounceRef.current)
+                commitQuery(input)
+              }
+              if (e.key === 'Escape') clearAll()
+            }}
+            placeholder="Search e.g. metformin 500, Augmentin Duo, amoxicillin suspension — or paste an AMT/SNOMED code"
+            aria-label="Search medications"
+            className="w-full border border-gray-300 rounded-lg pl-9 pr-9 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-primary"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {(input || selectedCode) && (
+            <button
+              type="button"
+              onClick={clearAll}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+              aria-label="Clear search"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {(q.trim().length >= 2 || selectedCode) && (
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] items-start">
         {/* Results */}
         <section aria-label="Search results" className="space-y-4">
@@ -723,38 +698,9 @@ export default function Medications() {
             </div>
           )}
 
-          {queryTooShort && !searching && (
-            <div className="bg-white rounded-lg border border-gray-200 p-6 text-sm text-gray-600 space-y-3">
-              <p className="font-medium text-brand-primary">Start typing to search the AMT</p>
-              <p>
-                Enter at least 2 characters. Words match the start of terms, so{' '}
-                <code className="bg-gray-100 px-1 rounded">amox clav 875</code> finds amoxicillin + clavulanic acid
-                875 mg products.
-              </p>
-              <ul className="space-y-1.5">
-                {ALL_TYPES.map((t) => (
-                  <li key={t} className="flex items-start gap-2">
-                    <TypeBadge type={t} />
-                    <span>
-                      <span className="font-medium">{TYPE_META[t].short}</span> — {TYPE_META[t].description}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {!queryTooShort && !searching && !searchError && !hasResults && (
+          {q.trim().length >= 2 && !searching && !searchError && !hasResults && (
             <div className="bg-white rounded-lg border border-gray-200 p-6 text-sm text-gray-600">
               No AMT concepts match “{q}”.
-              {typeFilter && (
-                <>
-                  {' '}
-                  <button type="button" className="text-brand-primary underline" onClick={() => setTypeFilter(null)}>
-                    Search all types
-                  </button>
-                </>
-              )}
             </div>
           )}
 
@@ -799,24 +745,16 @@ export default function Medications() {
                 </ul>
                 {more > 0 && (
                   <div className="px-4 py-2 bg-gray-50 border-t border-gray-100">
-                    {typeFilter ? (
-                      <button
-                        type="button"
-                        onClick={() => void loadMore()}
-                        disabled={loadingMore}
-                        className="text-sm text-brand-primary hover:text-brand-accent disabled:opacity-60"
-                      >
-                        {loadingMore ? 'Loading…' : `Load more (${more.toLocaleString()} remaining)`}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setTypeFilter(group.type)}
-                        className="text-sm text-brand-primary hover:text-brand-accent"
-                      >
-                        Show all {group.total.toLocaleString()} {meta.short.toLowerCase()} results
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => void loadMore(group.type)}
+                      disabled={loadingMore !== null}
+                      className="text-sm text-brand-primary hover:text-brand-accent disabled:opacity-60"
+                    >
+                      {loadingMore === group.type
+                        ? 'Loading…'
+                        : `Load more (${more.toLocaleString()} remaining)`}
+                    </button>
                   </div>
                 )}
               </div>
@@ -877,20 +815,6 @@ export default function Medications() {
                   </button>
                 </div>
                 <h3 className="text-xl font-semibold text-brand-accent leading-snug">{detail.display}</h3>
-                <div className="flex items-center gap-2 text-xs text-gray-500">
-                  <span>
-                    AMT ID <span className="font-mono text-gray-700">{detail.code}</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void copyCode(detail.code)}
-                    className="inline-flex items-center gap-1 text-brand-primary hover:text-brand-accent"
-                    aria-label="Copy AMT ID"
-                  >
-                    {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copied ? 'Copied' : 'Copy'}
-                  </button>
-                </div>
               </header>
 
               <dl className="p-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm border-b border-gray-100">
@@ -999,6 +923,7 @@ export default function Medications() {
           )}
         </section>
       </div>
+      )}
     </div>
   )
 }

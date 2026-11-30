@@ -93,6 +93,7 @@ const NAV_ITEMS: NavItem[] = [
       { path: '/admin/database', label: 'Database' },
       { path: '/admin/health', label: 'System Health' },
       { path: '/admin/version-history', label: 'Version History' },
+      { path: '/admin/medications', label: 'Medications' },
     ],
   },
 ]

@@ -21,6 +21,7 @@ import AdminHome from './pages/AdminHome'
 import AdminUsers from './pages/AdminUsers'
 import AdminDatabase from './pages/AdminDatabase'
 import AdminVersionHistory from './pages/AdminVersionHistory'
+import AdminMedicationSettings from './pages/AdminMedicationSettings'
 import SystemHealth from './pages/SystemHealth'
 import ResearchHome from './pages/ResearchHome'
 import ResearchStudyEditor from './pages/ResearchStudyEditor'
@@ -63,6 +64,7 @@ function App() {
               <Route path="/admin/database" element={<AdminDatabase />} />
               <Route path="/admin/health" element={<SystemHealth />} />
               <Route path="/admin/version-history" element={<AdminVersionHistory />} />
+              <Route path="/admin/medications" element={<AdminMedicationSettings />} />
             </Route>
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Settings, Users, Database, Activity, History, ArrowRight } from 'lucide-react'
+import { Settings, Users, Database, Activity, History, Pill, ArrowRight } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { APP_VERSION } from '../data/versionHistory'
 
@@ -28,6 +28,12 @@ const ADMIN_ACTIONS: AdminAction[] = [
     description: 'Check API status and SQL Server connectivity.',
     path: '/admin/health',
     icon: Activity,
+  },
+  {
+    title: 'Medication settings',
+    description: 'Add, edit, or remove the common medications shown under the medication list.',
+    path: '/admin/medications',
+    icon: Pill,
   },
   {
     title: 'Version History',
