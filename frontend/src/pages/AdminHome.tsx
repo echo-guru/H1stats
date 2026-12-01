@@ -13,7 +13,7 @@ interface AdminAction {
 const ADMIN_ACTIONS: AdminAction[] = [
   {
     title: 'User Management',
-    description: 'Create users, assign admin or user roles, and reset passwords.',
+    description: 'Create users, assign admin, user, or medications-only roles, and reset passwords.',
     path: '/admin/users',
     icon: Users,
   },

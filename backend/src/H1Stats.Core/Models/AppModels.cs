@@ -28,14 +28,20 @@ public record LoginRequest(string Username, string Password);
 
 public record LoginResponse(string Username, bool IsAdmin, bool IsSuperAdmin, IReadOnlyList<string> Modules, string? Token);
 
-public record UserDto(string Username, bool IsAdmin, bool IsDisabled, bool IsSuperAdmin = false);
+public record UserDto(
+    string Username,
+    bool IsAdmin,
+    bool IsDisabled,
+    bool IsSuperAdmin = false,
+    IReadOnlyList<string>? Modules = null);
 
 public record CreateUserRequest(
     string Username,
     string Password,
     bool IsAdmin,
     bool IsSuperAdmin = false,
-    string? ActorUsername = null);
+    string? ActorUsername = null,
+    string? Role = null);
 
 public record UpdateUserRequest(
     string? Password,
@@ -43,7 +49,8 @@ public record UpdateUserRequest(
     bool? IsDisabled,
     string? NewUsername,
     bool? IsSuperAdmin = null,
-    string? ActorUsername = null);
+    string? ActorUsername = null,
+    string? Role = null);
 
 public record SetFavoriteReportsRequest(string Username, IReadOnlyList<string> Paths);
 

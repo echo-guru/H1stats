@@ -5,6 +5,7 @@ using H1Stats.Infrastructure.Amt;
 using H1Stats.Infrastructure.Auth;
 using H1Stats.Infrastructure.Data;
 using H1Stats.Infrastructure.Llm;
+using H1Stats.Infrastructure.Pbs;
 using H1Stats.Infrastructure.Research;
 using Microsoft.Extensions.Options;
 
@@ -81,6 +82,21 @@ builder.Services.AddHttpClient<IAmtService, AmtService>((sp, client) =>
     var settings = sp.GetRequiredService<IOptions<AmtSettings>>().Value;
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(settings.TimeoutSeconds, 5, 120));
 });
+var pbsSettings = new PbsSettings();
+builder.Configuration.GetSection(PbsSettings.SectionName).Bind(pbsSettings);
+PbsSettings.ApplyEnvironmentOverrides(pbsSettings);
+builder.Services.AddSingleton(pbsSettings);
+builder.Services.AddHttpClient("pbs", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(pbsSettings.TimeoutSeconds, 10, 600));
+});
+var pbsDataPath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "pbs-data.json");
+builder.Services.AddSingleton<IPbsService>(sp => new PbsService(
+    () => sp.GetRequiredService<IHttpClientFactory>().CreateClient("pbs"),
+    pbsSettings,
+    pbsDataPath,
+    sp.GetRequiredService<ILogger<PbsService>>()));
+builder.Services.AddHostedService<PbsRefreshHostedService>();
 builder.Services.AddHostedService<ResearchDailySlackHostedService>();
 
 builder.Services.AddControllers();

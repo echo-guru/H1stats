@@ -11,11 +11,59 @@ public class MedicationsController : ControllerBase
 {
     private readonly IAmtService _amt;
     private readonly IMedicationSettingsStore _settings;
+    private readonly IPbsService _pbs;
 
-    public MedicationsController(IAmtService amt, IMedicationSettingsStore settings)
+    public MedicationsController(IAmtService amt, IMedicationSettingsStore settings, IPbsService pbs)
     {
         _amt = amt;
         _settings = settings;
+        _pbs = pbs;
+    }
+
+    [HttpGet("pbs/status")]
+    public IActionResult GetPbsStatus() => Ok(_pbs.GetStatus());
+
+    /// <summary>Starts a background download of the current PBS schedule (takes a while: the PBS API allows one request per 20 seconds).</summary>
+    [HttpPost("pbs/refresh")]
+    public IActionResult RefreshPbs()
+    {
+        var status = _pbs.GetStatus();
+        if (!status.KeyConfigured)
+            return BadRequest(new { message = "No PBS subscription key is configured. Set PBS_SUBSCRIPTION_KEY and restart the API." });
+        if (status.Importing)
+            return Accepted(new { message = "A PBS download is already running." });
+        return _pbs.StartImport()
+            ? Accepted(new { message = "PBS download started." })
+            : Accepted(new { message = "A PBS download is already running." });
+    }
+
+    /// <summary>
+    /// PBS (ATC class and PBS-subsidised uses) for an AMT concept. PBS maps MP, MPUU, MPP, TPUU and TPP, so the
+    /// concept's own id and its related products are all tried.
+    /// </summary>
+    [HttpGet("{code}/pbs")]
+    public async Task<IActionResult> GetPbs(string code, [FromQuery] string? type, CancellationToken ct)
+    {
+        try
+        {
+            var detail = await _amt.GetDetailAsync(code, type, ct);
+            if (detail is null)
+                return NotFound(new { message = "No AMT medicine concept found for that code." });
+
+            // The parent medicine ("mp") is ingredient-level only: it feeds the ATC class but not the indications.
+            var product = new List<string> { detail.Code };
+            var ingredient = new List<string>();
+            foreach (var group in detail.Related)
+            {
+                var target = group.Key == "mp" ? ingredient : product;
+                target.AddRange(group.Items.Select(i => i.Code));
+            }
+            return Ok(_pbs.Lookup(product, ingredient));
+        }
+        catch (AmtUnavailableException ex)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { message = ex.Message });
+        }
     }
 
     [HttpGet("settings")]

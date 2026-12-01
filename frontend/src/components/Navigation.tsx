@@ -14,7 +14,7 @@ import {
   Pill,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
-import type { AppModule } from '../utils/permissions'
+import { defaultPathForUser, type AppModule } from '../utils/permissions'
 
 interface NavItem {
   path: string
@@ -105,7 +105,15 @@ export default function Navigation() {
 
   if (location.pathname === '/login') return null
 
+  const medicationsOnly =
+    !isAdmin &&
+    !isSuperAdmin &&
+    modules.includes('medications') &&
+    !modules.includes('dashboard') &&
+    !modules.includes('clinical')
+
   const visibleItems = NAV_ITEMS.filter((item) => {
+    if (medicationsOnly) return item.module === 'medications'
     if (item.superAdminOnly) return isSuperAdmin
     if (item.openToAll) return true
     return isAdmin || modules.includes(item.module)
@@ -119,7 +127,7 @@ export default function Navigation() {
       <div className="container mx-auto px-4">
         <div className="flex items-center justify-between min-h-16 py-2">
           <div className="flex items-center gap-6">
-            <Link to="/dashboard" className="flex items-center gap-3 shrink-0">
+            <Link to={defaultPathForUser({ username: username ?? '', isAdmin, isSuperAdmin, modules })} className="flex items-center gap-3 shrink-0">
               <img src="/logo_H1.png" alt="Hearts 1st" className="h-16 w-auto" />
               <span className="hidden sm:block text-[55px] font-semibold text-brand-accent leading-none">H1Stats</span>
             </Link>
@@ -158,6 +166,8 @@ export default function Navigation() {
                 <span className="ml-2 text-xs bg-brand-primary-light text-brand-primary px-2 py-0.5 rounded">Super Admin</span>
               ) : isAdmin ? (
                 <span className="ml-2 text-xs bg-brand-primary-light text-brand-primary px-2 py-0.5 rounded">Admin</span>
+              ) : modules.includes('medications') && !modules.includes('dashboard') ? (
+                <span className="ml-2 text-xs bg-brand-primary-light text-brand-primary px-2 py-0.5 rounded">Medications</span>
               ) : null}
             </span>
             <button

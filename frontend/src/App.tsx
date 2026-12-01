@@ -1,7 +1,8 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
 import Navigation from './components/Navigation'
 import RequireAuth from './components/RequireAuth'
-import { AuthProvider } from './contexts/AuthContext'
+import { AuthProvider, useAuth } from './contexts/AuthContext'
+import { defaultPathForUser } from './utils/permissions'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import PhysicianStatistics from './pages/PhysicianStatistics'
@@ -29,6 +30,17 @@ import WorkllistsHome from './pages/WorkllistsHome'
 import SandBoxHome from './pages/SandBoxHome'
 import Medications from './pages/Medications'
 
+function HomeRedirect() {
+  const { username, isAdmin, isSuperAdmin, modules } = useAuth()
+  if (!username) return <Navigate to="/login" replace />
+  return (
+    <Navigate
+      to={defaultPathForUser({ username, isAdmin, isSuperAdmin, modules })}
+      replace
+    />
+  )
+}
+
 function App() {
   return (
     <AuthProvider>
@@ -38,7 +50,7 @@ function App() {
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route element={<RequireAuth />}>
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/" element={<HomeRedirect />} />
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/clinical" element={<ClinicalHome />} />
               <Route path="/clinical/physician-statistics" element={<PhysicianStatistics />} />
@@ -66,7 +78,7 @@ function App() {
               <Route path="/admin/version-history" element={<AdminVersionHistory />} />
               <Route path="/admin/medications" element={<AdminMedicationSettings />} />
             </Route>
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            <Route path="*" element={<HomeRedirect />} />
           </Routes>
         </div>
       </div>

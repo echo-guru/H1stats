@@ -60,6 +60,29 @@ no service guarantee. For daily clinical use, register for free NCTS client cred
 
 Credentials stay on the server and are never sent to the browser.
 
+#### PBS data (ATC class and PBS uses)
+
+The medicine details also show the ATC classification and PBS-subsidised uses (indications and
+restriction text). These come from the Department of Health PBS API
+(`https://data-api.health.gov.au/pbs/api/v3`), which needs a free `Subscription-Key` from
+<https://data-api-portal.health.gov.au/>. Without a key the page still works and shows a note instead.
+
+| Setting (`Pbs:*`) | Environment variable | Value |
+| --- | --- | --- |
+| `SubscriptionKey` | `PBS_SUBSCRIPTION_KEY` | Key from the PBS developer portal |
+| `BaseUrl` | `PBS_BASE_URL` | Optional; defaults to the URL above |
+
+The PBS API is rate limited (the key's quota is shared by all users, and the API reports it in its
+`X-Rate-Limit-*` headers), so lookups never call it. When a key is set, the API downloads the current monthly
+schedule in the background (shortly after start-up, then it checks every 12 hours for a new schedule) and keeps a
+condensed copy in `App_Data/pbs-data.json`. The first download takes
+a long time (many paged requests); an interrupted download resumes from the tables already fetched
+(`App_Data/pbs-staging`). To start a download without restarting, `POST api/medications/pbs/refresh`;
+progress is at `GET api/medications/pbs/status`.
+
+PBS uses are subsidy criteria for PBS-listed medicines, not the full approved indications. The details panel
+links to the TGA Product Information for those.
+
 ## Project Structure
 
 ```

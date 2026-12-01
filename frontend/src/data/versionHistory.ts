@@ -6,9 +6,20 @@ export interface VersionEntry {
 }
 
 /** Current product version shown in Settings and System Health. */
-export const APP_VERSION = '1.12.0'
+export const APP_VERSION = '1.13.0'
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.13.0',
+    date: '2 Dec 2026',
+    title: 'PBS classes and medications-only users',
+    changes: [
+      'Medicine details show a “Therapeutic class and PBS uses” section: the ATC classification (for example Cardiovascular system › Beta blocking agents › Metoprolol), PBS-subsidised conditions with their authority level and restriction text, and a link to the TGA Product Information for approved indications.',
+      'PBS data is downloaded from the PBS API once a month and stored on the server, so searches never call the PBS. Medicines without a PBS link show no PBS data.',
+      'New user role “Medications — Medications page only”. These users see only the Medications menu, land on it after sign-in, and cannot open the Dashboard, Reports or Settings.',
+      'Medications page: removed the “Holter / SE order” line, the AMT/SNOMED search hint and the subtitle under the heading.',
+    ],
+  },
   {
     version: '1.12.0',
     date: '30 Nov 2026',

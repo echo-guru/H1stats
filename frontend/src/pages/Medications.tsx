@@ -9,6 +9,7 @@ import {
   type MedicationCategory,
 } from '../data/drugClassOrder'
 import { useAuth } from '../contexts/AuthContext'
+import MedicationPbsInfo, { type PbsInfo } from '../components/MedicationPbsInfo'
 import {
   addSegment,
   formatMedicationName,
@@ -237,6 +238,9 @@ export default function Medications() {
   const [detail, setDetail] = useState<ConceptDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
+  const [pbs, setPbs] = useState<PbsInfo | null>(null)
+  const [pbsLoading, setPbsLoading] = useState(false)
+  const [pbsError, setPbsError] = useState<string | null>(null)
   const [builder, setBuilder] = useState<BuilderState>(EMPTY_BUILDER)
   const [adding, setAdding] = useState<Set<string>>(() => new Set())
   const [builderError, setBuilderError] = useState<string | null>(null)
@@ -348,6 +352,33 @@ export default function Medications() {
       })
       .finally(() => {
         if (!controller.signal.aborted) setDetailLoading(false)
+      })
+    return () => controller.abort()
+  }, [selectedCode, selectedType])
+
+  // PBS (ATC class and PBS uses) for the selected concept. Loaded separately so the AMT details never wait for it.
+  useEffect(() => {
+    setPbs(null)
+    setPbsError(null)
+    if (!selectedCode) {
+      setPbsLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    setPbsLoading(true)
+    const qs = selectedType ? `?type=${selectedType}` : ''
+    fetch(`/api/medications/${encodeURIComponent(selectedCode)}/pbs${qs}`, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(await readError(res))
+        return (await res.json()) as PbsInfo
+      })
+      .then((info) => setPbs(info))
+      .catch((e: unknown) => {
+        if (e instanceof DOMException && e.name === 'AbortError') return
+        setPbsError(e instanceof Error ? e.message : 'Could not load PBS information')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPbsLoading(false)
       })
     return () => controller.abort()
   }, [selectedCode, selectedType])
@@ -525,9 +556,6 @@ export default function Medications() {
           <Pill className="h-8 w-8 text-brand-primary" />
           <div>
             <h2 className="text-2xl font-semibold text-brand-accent">Medications</h2>
-            <p className="text-sm text-gray-600">
-              Australian Medicines Terminology (AMT) lookup — search by medicine, brand, strength, form or pack
-            </p>
           </div>
         </div>
         {status && (
@@ -642,9 +670,6 @@ export default function Medications() {
           </p>
         )}
 
-        <p className="text-xs text-gray-500">
-          Holter / SE order: {medicationOrder.map((c) => c.label).join(' → ')}.
-        </p>
       </section>
 
       <div className="bg-white rounded-lg border border-brand-primary-border shadow-sm p-4">
@@ -662,7 +687,7 @@ export default function Medications() {
               }
               if (e.key === 'Escape') clearAll()
             }}
-            placeholder="Search e.g. metformin 500, Augmentin Duo, amoxicillin suspension — or paste an AMT/SNOMED code"
+            placeholder="Search e.g. metformin 500, Augmentin Duo, amoxicillin suspension"
             aria-label="Search medications"
             className="w-full border border-gray-300 rounded-lg pl-9 pr-9 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-primary"
             autoComplete="off"
@@ -861,6 +886,17 @@ export default function Medications() {
                 </div>
               )}
 
+              <MedicationPbsInfo
+                pbs={pbs}
+                loading={pbsLoading}
+                error={pbsError}
+                tgaTerm={
+                  detail.type === 'mp' || detail.ingredients.length === 0
+                    ? detail.display
+                    : detail.ingredients[0].name
+                }
+              />
+
               {detail.ingredients.length > 0 && (
                 <div className="p-5 border-b border-gray-100">
                   <h4 className="text-sm font-semibold text-brand-primary mb-2">Active ingredients and strength</h4>
@@ -914,9 +950,10 @@ export default function Medications() {
                 <Info className="h-4 w-4 shrink-0 mt-0.5 text-brand-primary" />
                 <p>
                   AMT identifies medicines, strengths, forms, brands and packs
-                  {detail.version ? ` (release ${detail.version})` : ''}. It does not include dosing, indications,
-                  contraindications, interactions or PBS subsidy details — consult an approved prescribing reference
-                  for those.
+                  {detail.version ? ` (release ${detail.version})` : ''}. It does not include dosing,
+                  contraindications or interactions. PBS uses are subsidy criteria and may not cover every approved
+                  indication; the TGA Product Information has the full approved indications. Consult an approved
+                  prescribing reference for clinical decisions.
                 </p>
               </footer>
             </article>

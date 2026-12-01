@@ -70,6 +70,7 @@ export function defaultPathForUser(perms: UserPermissions): string {
   if (perms.modules.includes('dashboard') || perms.isAdmin) return '/dashboard'
   if (perms.modules.includes('clinical')) return '/clinical'
   if (perms.modules.includes('administration')) return '/admin'
+  if (perms.modules.includes('medications')) return '/medications'
   return '/dashboard'
 }
 

@@ -9,9 +9,10 @@ interface UserRow {
   isAdmin: boolean
   isDisabled: boolean
   isSuperAdmin: boolean
+  modules: string[]
 }
 
-type RoleValue = 'user' | 'admin' | 'superadmin'
+type RoleValue = 'user' | 'admin' | 'superadmin' | 'medications'
 
 interface EditState {
   username: string
@@ -22,9 +23,13 @@ interface EditState {
 
 const EMPTY_CREATE = { username: '', password: '', role: 'user' as RoleValue }
 
-function roleFromUser(user: Pick<UserRow, 'isAdmin' | 'isSuperAdmin'>): RoleValue {
+function roleFromUser(user: Pick<UserRow, 'isAdmin' | 'isSuperAdmin' | 'modules'>): RoleValue {
   if (user.isSuperAdmin) return 'superadmin'
   if (user.isAdmin) return 'admin'
+  const modules = user.modules ?? []
+  if (modules.includes('medications') && !modules.includes('dashboard') && !modules.includes('clinical')) {
+    return 'medications'
+  }
   return 'user'
 }
 
@@ -77,6 +82,7 @@ export default function AdminUsers() {
         isAdmin: Boolean(u.isAdmin),
         isDisabled: Boolean(u.isDisabled),
         isSuperAdmin: Boolean(u.isSuperAdmin),
+        modules: Array.isArray(u.modules) ? u.modules.filter((m): m is string => typeof m === 'string') : [],
       }))
       setUsers(rows)
       setEdits(Object.fromEntries(rows.map((u) => [u.username, editFromUser(u)])))
@@ -108,6 +114,7 @@ export default function AdminUsers() {
           password: createForm.password,
           isAdmin: flags.isAdmin,
           isSuperAdmin: flags.isSuperAdmin,
+          role: createForm.role,
           actorUsername: actorUsername ?? undefined,
         }),
       })
@@ -142,6 +149,7 @@ export default function AdminUsers() {
         isAdmin: boolean
         isDisabled: boolean
         isSuperAdmin: boolean
+        role: RoleValue
         actorUsername?: string
         password?: string
         newUsername?: string
@@ -149,6 +157,7 @@ export default function AdminUsers() {
         isAdmin: flags.isAdmin,
         isDisabled: edit.isDisabled,
         isSuperAdmin: flags.isSuperAdmin,
+        role: edit.role,
         actorUsername: actorUsername ?? undefined,
       }
       if (edit.password.trim()) body.password = edit.password
@@ -216,6 +225,7 @@ export default function AdminUsers() {
       className={className}
     >
       <option value="user">User — dashboard and clinical</option>
+      <option value="medications">Medications — Medications page only</option>
       <option value="admin">Admin — full access</option>
       {isSuperAdmin && <option value="superadmin">Super Admin — full access + restricted modules</option>}
       {!isSuperAdmin && value === 'superadmin' && (

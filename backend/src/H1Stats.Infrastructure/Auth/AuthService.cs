@@ -120,7 +120,8 @@ public class AuthService : IAuthService, IUserAdminService
             if (_users.Any(u => u.Username.Equals(username, StringComparison.OrdinalIgnoreCase)))
                 return Task.FromResult<(UserDto?, string?)>((null, "Username already exists"));
 
-            var isSuperAdmin = request.IsSuperAdmin;
+            var medicationsOnly = IsMedicationsRole(request.Role);
+            var isSuperAdmin = !medicationsOnly && request.IsSuperAdmin;
             if (isSuperAdmin)
             {
                 var authError = RequireActiveSuperAdmin(request.ActorUsername);
@@ -128,14 +129,14 @@ public class AuthService : IAuthService, IUserAdminService
                     return Task.FromResult<(UserDto?, string?)>((null, authError));
             }
 
-            var isAdmin = request.IsAdmin || isSuperAdmin;
+            var isAdmin = !medicationsOnly && (request.IsAdmin || isSuperAdmin);
 
             var user = new UserAccount(
                 username,
                 PasswordHasher.Hash(request.Password),
                 isAdmin,
                 IsDisabled: false,
-                Modules: ModulesForRole(isAdmin),
+                Modules: ModulesFor(isAdmin, request.Role),
                 IsSuperAdmin: isSuperAdmin);
 
             _users.Add(user);
@@ -156,9 +157,10 @@ public class AuthService : IAuthService, IUserAdminService
                 return Task.FromResult<(UserDto?, string?)>((null, "User not found"));
 
             var current = _users[index];
-            var isAdmin = request.IsAdmin ?? current.IsAdmin;
+            var medicationsOnly = IsMedicationsRole(request.Role);
+            var isAdmin = medicationsOnly ? false : request.IsAdmin ?? current.IsAdmin;
             var isDisabled = request.IsDisabled ?? current.IsDisabled;
-            var isSuperAdmin = current.IsSuperAdmin;
+            var isSuperAdmin = medicationsOnly ? false : current.IsSuperAdmin;
 
             if (request.IsSuperAdmin.HasValue && request.IsSuperAdmin.Value != current.IsSuperAdmin)
             {
@@ -170,6 +172,13 @@ public class AuthService : IAuthService, IUserAdminService
 
             if (isSuperAdmin)
                 isAdmin = true;
+
+            // The medications role never carries admin rights, even if the request also sets those flags.
+            if (medicationsOnly)
+            {
+                isAdmin = false;
+                isSuperAdmin = false;
+            }
 
             var newUsername = string.IsNullOrWhiteSpace(request.NewUsername)
                 ? current.Username
@@ -215,7 +224,7 @@ public class AuthService : IAuthService, IUserAdminService
                 Username = newUsername,
                 IsAdmin = isAdmin,
                 IsDisabled = isDisabled,
-                Modules = ModulesForRole(isAdmin),
+                Modules = request.Role is null ? ModulesForRole(isAdmin) : ModulesFor(isAdmin, request.Role),
                 PasswordHash = passwordHash,
                 FavoriteReportPaths = current.FavoriteReportPaths,
                 IsSuperAdmin = isSuperAdmin,
@@ -376,7 +385,19 @@ public class AuthService : IAuthService, IUserAdminService
         ClinicalReportCatalog.Normalize(paths);
 
     private static UserDto ToDto(UserAccount user) =>
-        new(user.Username, user.IsAdmin, user.IsDisabled, user.IsSuperAdmin);
+        new(user.Username, user.IsAdmin, user.IsDisabled, user.IsSuperAdmin, user.Modules);
+
+    private const string MedicationsRole = "medications";
+
+    private static bool IsMedicationsRole(string? role) =>
+        string.Equals(role?.Trim(), MedicationsRole, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The medications role can open only the Medications page. Other roles keep the dashboard and clinical
+    /// modules, and admins also get administration.
+    /// </summary>
+    private static IReadOnlyList<string> ModulesFor(bool isAdmin, string? role) =>
+        IsMedicationsRole(role) ? [AppModules.Medications] : ModulesForRole(isAdmin);
 
     private static IReadOnlyList<string> ModulesForRole(bool isAdmin) =>
         isAdmin
