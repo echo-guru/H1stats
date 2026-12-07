@@ -6,9 +6,18 @@ export interface VersionEntry {
 }
 
 /** Current product version shown in Settings and System Health. */
-export const APP_VERSION = '1.14.0'
+export const APP_VERSION = '1.15.0'
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.15.0',
+    date: '7 Dec 2026',
+    title: 'SE, Holter and BP medication orders',
+    changes: [
+      'Medication settings → Class order has separate SE, Holter and BP sections. Each test type has its own class order and Timed ticks. The Medications page has SE / Holter / BP chips; switching test type reorders the list and refreshes which medicines are timed.',
+      'Timed medications have an optional Dosage field (for example 200mg). Taken doses read “(taken)”. Withheld doses can record a last-taken date and read “(last taken 07/12/26)”, or “(withheld)” if no date is set.',
+    ],
+  },
   {
     version: '1.14.0',
     date: '7 Dec 2026',

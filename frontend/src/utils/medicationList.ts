@@ -29,77 +29,128 @@ export interface MedSegment {
   /** Taken or withheld. Null when none is recorded. */
   status: MedStatus | null
   /**
-   * When the dose was taken, in the tech's words, e.g. "mane" or "Mon 30 Nov". With a taken status it reads
-   * "taken this mane"; with withheld it reads "taken last mane". Null when not recorded.
+   * Date the dose was last taken, only used with a withheld status, as dd/mm/yy.
+   * Reads as "last taken 07/12/26". Null when not recorded, and always null when the status is taken.
    */
   when: string | null
+  /** Optional dose text for timed medications, e.g. "200mg". Null when left blank. */
+  dosage: string | null
 }
 
 export interface MedTiming {
   frequency: string | null
   status: MedStatus | null
   when: string | null
+  dosage: string | null
 }
 
 let nextId = 0
 const newId = () => `seg-${++nextId}`
 
 export function makeSegment(text: string, codes: string[], rank: number | null, timed = false): MedSegment {
-  return { id: newId(), text, name: text, codes, rank, timed, frequency: null, status: null, when: null }
+  return {
+    id: newId(),
+    text,
+    name: text,
+    codes,
+    rank,
+    timed,
+    frequency: null,
+    status: null,
+    when: null,
+    dosage: null,
+  }
 }
 
-/** A tidy "when" for the sentence: trimmed and lower case, or null if blank. */
+/** A tidy last-taken date for the sentence: trimmed dd/mm/yy, or null if blank. */
 function cleanWhen(when: string | null | undefined): string | null {
-  const value = when?.trim().toLowerCase() ?? ''
+  const value = when?.trim() ?? ''
   return value.length > 0 ? value : null
 }
 
-/**
- * The status wording in brackets. Taken: "(taken)" or "(taken nocte)". Withheld: "(withheld)" or
- * "(taken last nocte)". Everything is lower case.
- */
-function statusText(status: MedStatus, when: string | null): string {
-  if (status === 'taken') return when ? `taken ${when}` : 'taken'
-  return when ? `taken last ${when}` : 'withheld'
+/** Format a yyyy-mm-dd value from a date input as dd/mm/yy. */
+export function formatLastTakenDate(isoDate: string): string | null {
+  const match = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return null
+  const [, yyyy, mm, dd] = match
+  return `${dd}/${mm}/${yyyy.slice(2)}`
 }
 
-/** The suffix a segment's frequency and status add to its name, e.g. " BD (taken this mane)". */
+/** Turn a stored dd/mm/yy (or dd/mm/yyyy) value into yyyy-mm-dd for a date input. */
+export function lastTakenToIsoDate(when: string | null | undefined): string {
+  const match = when?.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/)
+  if (!match) return ''
+  const dd = match[1].padStart(2, '0')
+  const mm = match[2].padStart(2, '0')
+  const year = match[3].length === 2 ? `20${match[3]}` : match[3]
+  return `${year}-${mm}-${dd}`
+}
+
+/**
+ * The status wording in brackets. Taken is always "(taken)". Withheld: "(withheld)" or
+ * "(last taken 07/12/26)".
+ */
+function statusText(status: MedStatus, when: string | null): string {
+  if (status === 'taken') return 'taken'
+  return when ? `last taken ${when}` : 'withheld'
+}
+
+/** Trimmed dosage for the sentence, or null if blank. */
+function cleanDosage(dosage: string | null | undefined): string | null {
+  const value = dosage?.trim() ?? ''
+  return value.length > 0 ? value : null
+}
+
+/** The suffix a segment's frequency and status add, e.g. " BD (taken nocte)". */
 function timingSuffix(frequency: string | null, status: MedStatus | null, when: string | null): string {
   const time = status ? cleanWhen(when) : null
   const bracket = status ? ` (${statusText(status, time)})` : ''
   return `${frequency ? ` ${frequency}` : ''}${bracket}`
 }
 
-/** The medicine text of a segment, without the frequency and status the chips add. */
+/** Sentence text for a timed medication: name, optional dosage, optional frequency and status. */
+function buildTimedText(
+  name: string,
+  dosage: string | null,
+  frequency: string | null,
+  status: MedStatus | null,
+  when: string | null,
+): string {
+  const dose = cleanDosage(dosage)
+  return `${name}${dose ? ` ${dose}` : ''}${timingSuffix(frequency, status, when)}`
+}
+
+/** The medicine heading in the timed box: the original name, without dosage, frequency or status. */
 export function baseText(seg: MedSegment): string {
-  const suffix = timingSuffix(seg.frequency, seg.status, seg.when)
-  if (suffix && seg.text.endsWith(suffix)) return seg.text.slice(0, -suffix.length)
-  return seg.text
+  return seg.name
 }
 
 /**
- * Set a timed segment's frequency, status and/or when, and rewrite its text. Anything the tech typed before
- * the timing is kept. "When" only applies while there is a status, so clearing the status clears it too.
- * The "when" is stored as typed (so the box does not fight the tech while typing) and tidied in the sentence.
+ * Set a timed segment's dosage, frequency, status and/or when, and rewrite its text from the structured
+ * fields. "When" (last taken) only applies while the status is withheld, so taken or cleared status drops
+ * it. Dosage and "when" are stored as typed so the boxes do not fight the tech while typing.
  */
 export function setTiming(seg: MedSegment, patch: Partial<MedTiming>): MedSegment {
   const frequency = 'frequency' in patch ? patch.frequency ?? null : seg.frequency
   const status = 'status' in patch ? patch.status ?? null : seg.status
-  const when = status ? ('when' in patch ? patch.when ?? null : seg.when) : null
+  const when = status === 'withheld' ? ('when' in patch ? patch.when ?? null : seg.when) : null
+  const dosage = 'dosage' in patch ? patch.dosage ?? null : seg.dosage
   return {
     ...seg,
     frequency,
     status,
     when,
-    text: `${baseText(seg)}${timingSuffix(frequency, status, when)}`,
+    dosage,
+    text: buildTimedText(seg.name, dosage, frequency, status, when),
   }
 }
 
 /**
- * Read a frequency, status and when from the end of a piece of text. Used after the tech edits the sentence
- * by hand, so the chips always match what the text says.
+ * Read dosage, frequency, status and when from a piece of text. Used after the tech edits the sentence by
+ * hand, so the chips always match what the text says. `name` is the original medication name, used to
+ * find an optional dosage after it.
  */
-export function parseTiming(piece: string, frequencies: string[]): MedTiming {
+export function parseTiming(piece: string, frequencies: string[], name = ''): MedTiming {
   let rest = piece.trim()
   let status: MedStatus | null = null
   let when: string | null = null
@@ -112,13 +163,16 @@ export function parseTiming(piece: string, frequencies: string[]): MedTiming {
       status = 'taken'
     } else if (inner === 'withheld') {
       status = 'withheld'
+    } else if ((match = inner.match(/^last taken (.+)$/))) {
+      status = 'withheld'
+      when = cleanWhen(match[1])
     } else if ((match = inner.match(/^taken last (.+)$/))) {
+      // Older wording before the date field.
       status = 'withheld'
       when = cleanWhen(match[1])
     } else if ((match = inner.match(/^taken (?:this )?(.+)$/))) {
-      // "taken nocte" is the current wording; "taken this nocte" is read too, for text written earlier.
+      // Older wording put a time of day on taken doses. Treat those as taken and ignore the time.
       status = 'taken'
-      when = cleanWhen(match[1])
     }
     if (status) rest = rest.slice(0, bracket.index).trimEnd()
   }
@@ -131,10 +185,20 @@ export function parseTiming(piece: string, frequencies: string[]): MedTiming {
     const label = f.trim()
     if (label && lower.endsWith(` ${label.toLowerCase()}`)) {
       frequency = label
+      rest = rest.slice(0, rest.length - label.length).trimEnd()
       break
     }
   }
-  return { frequency, status, when }
+
+  let dosage: string | null = null
+  if (name) {
+    const nameLower = name.toLowerCase()
+    if (rest.toLowerCase().startsWith(nameLower)) {
+      dosage = rest.slice(name.length).trim() || null
+    }
+  }
+
+  return { frequency, status, when, dosage }
 }
 
 /** Dosage-form words that end an AMT name, e.g. "Betaloc 100 mg tablet" (lower case, for matching). */
@@ -238,8 +302,15 @@ export function reconcileSegments(text: string, previous: MedSegment[], frequenc
     if (j === null) return makeSegment(piece, [], null)
     const seg = previous[j]
     if (!seg.timed) return { ...seg, text: piece }
-    const timing = parseTiming(piece, frequencies)
-    return { ...seg, text: piece, frequency: timing.frequency, status: timing.status, when: timing.when }
+    const timing = parseTiming(piece, frequencies, seg.name)
+    return {
+      ...seg,
+      text: piece,
+      frequency: timing.frequency,
+      status: timing.status,
+      when: timing.when,
+      dosage: timing.dosage,
+    }
   })
 }
 

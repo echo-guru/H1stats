@@ -5,11 +5,15 @@ import {
   applyClassOrder,
   categoryForMedication,
   DEFAULT_FREQUENCIES,
-  DEFAULT_TIMED_CLASSES,
+  defaultTestTypeSettings,
   FREQUENT_MEDICATIONS,
   MEDICATION_ORDER,
+  MEDICATION_TEST_TYPES,
+  parseTestTypeSettings,
   rankForMedication,
   type MedicationCategory,
+  type MedicationTestTypeId,
+  type MedicationTestTypeSettings,
 } from '../data/drugClassOrder'
 import { useAuth } from '../contexts/AuthContext'
 import MedicationPbsInfo, { type PbsInfo } from '../components/MedicationPbsInfo'
@@ -22,6 +26,7 @@ import {
   makeSegment,
   reconcileSegments,
   setTiming,
+  sortSegments,
   type MedSegment,
   type MedTiming,
 } from '../utils/medicationList'
@@ -254,9 +259,13 @@ export default function Medications() {
   const [builderError, setBuilderError] = useState<string | null>(null)
   const [listCopied, setListCopied] = useState(false)
   const [commonMedications, setCommonMedications] = useState<string[]>(FREQUENT_MEDICATIONS)
-  const [medicationOrder, setMedicationOrder] = useState<MedicationCategory[]>(MEDICATION_ORDER)
+  const [testTypeSettings, setTestTypeSettings] = useState<MedicationTestTypeSettings[]>(() => defaultTestTypeSettings())
+  const [selectedTestType, setSelectedTestType] = useState<MedicationTestTypeId>('se')
   const [frequencies, setFrequencies] = useState<string[]>(DEFAULT_FREQUENCIES)
-  const [timedClasses, setTimedClasses] = useState<string[]>(DEFAULT_TIMED_CLASSES)
+
+  const activeTestType = testTypeSettings.find((t) => t.id === selectedTestType) ?? testTypeSettings[0]
+  const medicationOrder: MedicationCategory[] = applyClassOrder(activeTestType?.classOrder ?? MEDICATION_ORDER.map((c) => c.label))
+  const timedClasses = activeTestType?.timedClasses ?? []
 
   const inputRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<number | null>(null)
@@ -288,7 +297,13 @@ export default function Medications() {
     fetch('/api/medications/settings', { signal: controller.signal })
       .then((r) =>
         r.ok
-          ? (r.json() as Promise<{ commonMedications?: unknown; classOrder?: unknown; frequencies?: unknown; timedClasses?: unknown }>)
+          ? (r.json() as Promise<{
+              commonMedications?: unknown
+              classOrder?: unknown
+              frequencies?: unknown
+              timedClasses?: unknown
+              testTypes?: unknown
+            }>)
           : null,
       )
       .then((data) => {
@@ -298,15 +313,31 @@ export default function Medications() {
             data.commonMedications.filter((n): n is string => typeof n === 'string' && n.trim().length > 0),
           )
         }
-        if (Array.isArray(data.classOrder)) {
-          const labels = data.classOrder.filter((n): n is string => typeof n === 'string' && n.trim().length > 0)
-          if (labels.length > 0) setMedicationOrder(applyClassOrder(labels))
-        }
         if (Array.isArray(data.frequencies)) {
           setFrequencies(data.frequencies.filter((n): n is string => typeof n === 'string' && n.trim().length > 0))
         }
-        if (Array.isArray(data.timedClasses)) {
-          setTimedClasses(data.timedClasses.filter((n): n is string => typeof n === 'string'))
+        if (Array.isArray(data.testTypes) && data.testTypes.length > 0) {
+          setTestTypeSettings(parseTestTypeSettings(data.testTypes))
+        } else {
+          // Older API shape: a single class order / timed list meant SE.
+          const defaults = defaultTestTypeSettings()
+          const labels = Array.isArray(data.classOrder)
+            ? data.classOrder.filter((n): n is string => typeof n === 'string' && n.trim().length > 0)
+            : []
+          const timed = Array.isArray(data.timedClasses)
+            ? data.timedClasses.filter((n): n is string => typeof n === 'string')
+            : defaults[0].timedClasses
+          setTestTypeSettings(
+            defaults.map((d) =>
+              d.id === 'se'
+                ? {
+                    ...d,
+                    classOrder: applyClassOrder(labels.length > 0 ? labels : d.classOrder).map((c) => c.label),
+                    timedClasses: timed,
+                  }
+                : d,
+            ),
+          )
         }
       })
       .catch(() => undefined)
@@ -462,6 +493,32 @@ export default function Medications() {
   const isTimed = (classes: { label: string; term: string }[], names: string[]) => {
     const category = categoryForMedication(classes, names, medicationOrder)
     return !!category && timedClasses.includes(category.label)
+  }
+
+  /**
+   * Apply a test type's class order and timed ticks to the current list: re-rank every known medication and
+   * refresh which ones are timed. Free-text pieces with no original name keep their place.
+   */
+  const selectTestType = (id: MedicationTestTypeId) => {
+    if (id === selectedTestType) return
+    const settings = testTypeSettings.find((t) => t.id === id) ?? defaultTestTypeSettings().find((t) => t.id === id)
+    if (!settings) return
+    const order = applyClassOrder(settings.classOrder)
+    const timed = settings.timedClasses
+    setSelectedTestType(id)
+    setBuilder((prev) => {
+      if (prev.segments.length === 0) return prev
+      const segments = sortSegments(
+        prev.segments.map((seg) => {
+          if (!seg.name) return seg
+          const rank = rankForMedication([], [seg.name], order)
+          const category = categoryForMedication([], [seg.name], order)
+          const nextTimed = !!category && timed.includes(category.label)
+          return { ...seg, rank, timed: nextTimed }
+        }),
+      )
+      return { ...prev, segments, text: joinSegments(segments) }
+    })
   }
 
   const addFrequent = (name: string) => {
@@ -670,6 +727,28 @@ export default function Medications() {
               Clear
             </button>
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Test type">
+          <span className="text-xs font-medium text-gray-500">Test type</span>
+          {MEDICATION_TEST_TYPES.map((t) => {
+            const active = selectedTestType === t.id
+            return (
+              <button
+                key={t.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => selectTestType(t.id)}
+                className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                  active
+                    ? 'bg-brand-primary text-white border-brand-primary'
+                    : 'bg-white text-gray-700 border-gray-300 hover:border-brand-primary hover:text-brand-primary'
+                }`}
+              >
+                {t.label}
+              </button>
+            )
+          })}
         </div>
 
         <textarea

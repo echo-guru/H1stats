@@ -67,14 +67,20 @@ public class MedicationsController : ControllerBase
     }
 
     [HttpGet("settings")]
-    public IActionResult GetSettings() =>
-        Ok(new
+    public IActionResult GetSettings()
+    {
+        var testTypes = _settings.GetTestTypeSettings();
+        // classOrder / timedClasses stay as the SE lists for anything still reading the old shape.
+        var se = testTypes.FirstOrDefault(t => t.Id == "se") ?? testTypes[0];
+        return Ok(new
         {
             commonMedications = _settings.GetCommonMedications(),
-            classOrder = _settings.GetClassOrder(),
             frequencies = _settings.GetFrequencies(),
-            timedClasses = _settings.GetTimedClasses(),
+            testTypes,
+            classOrder = se.ClassOrder,
+            timedClasses = se.TimedClasses,
         });
+    }
 
     [HttpPut("settings/frequencies")]
     public IActionResult SaveFrequencies([FromBody] FrequenciesRequest? request)
@@ -90,27 +96,16 @@ public class MedicationsController : ControllerBase
         }
     }
 
-    [HttpPut("settings/timed-classes")]
-    public IActionResult SaveTimedClasses([FromBody] TimedClassesRequest? request)
+    [HttpPut("settings/test-type")]
+    public IActionResult SaveTestType([FromBody] TestTypeSettingsRequest? request)
     {
         try
         {
-            var saved = _settings.SaveTimedClasses(request?.TimedClasses);
-            return Ok(new { timedClasses = saved });
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
-    }
-
-    [HttpPut("settings/class-order")]
-    public IActionResult SaveClassOrder([FromBody] ClassOrderRequest? request)
-    {
-        try
-        {
-            var saved = _settings.SaveClassOrder(request?.ClassOrder);
-            return Ok(new { classOrder = saved });
+            var saved = _settings.SaveTestTypeSettings(
+                request?.TestType,
+                request?.ClassOrder,
+                request?.TimedClasses);
+            return Ok(saved);
         }
         catch (ArgumentException ex)
         {
@@ -188,17 +183,14 @@ public sealed class CommonMedicationsRequest
     public List<string>? CommonMedications { get; set; }
 }
 
-public sealed class ClassOrderRequest
-{
-    public List<string>? ClassOrder { get; set; }
-}
-
 public sealed class FrequenciesRequest
 {
     public List<string>? Frequencies { get; set; }
 }
 
-public sealed class TimedClassesRequest
+public sealed class TestTypeSettingsRequest
 {
+    public string? TestType { get; set; }
+    public List<string>? ClassOrder { get; set; }
     public List<string>? TimedClasses { get; set; }
 }

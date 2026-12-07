@@ -1,5 +1,12 @@
 import { X } from 'lucide-react'
-import { baseText, type MedSegment, type MedStatus, type MedTiming } from '../utils/medicationList'
+import {
+  baseText,
+  formatLastTakenDate,
+  lastTakenToIsoDate,
+  type MedSegment,
+  type MedStatus,
+  type MedTiming,
+} from '../utils/medicationList'
 
 interface TimedMedicationRowsProps {
   /** Every timed medication in the list, in list order. Used for the bulk buttons. */
@@ -10,9 +17,6 @@ interface TimedMedicationRowsProps {
   onChange: (id: string, patch: Partial<MedTiming>) => void
   onMarkAllTaken: (frequency: string) => void
 }
-
-/** Suggestions for the "when" box. Anything else can be typed too. */
-const WHEN_SUGGESTIONS = ['mane', 'midday', 'nocte']
 
 const STATUS_OPTIONS: { value: MedStatus; label: string }[] = [
   { value: 'taken', label: 'Taken' },
@@ -47,15 +51,17 @@ export default function TimedMedicationRows({
   )
 
   const seg = activeSegment
-  const hasTiming = seg ? seg.frequency !== null || seg.status !== null : false
+  const hasTiming = seg
+    ? seg.frequency !== null || seg.status !== null || (seg.dosage != null && seg.dosage.trim() !== '')
+    : false
 
   return (
     <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3 space-y-2" aria-label="Timed medications">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-gray-600">
           {seg
-            ? 'Frequency and status are optional: leave them blank to list the name only.'
-            : 'Timed medications are listed in the sentence. Add one to set its frequency and status.'}
+            ? 'Dosage, frequency and status are optional: leave them blank to list the name only.'
+            : 'Timed medications are listed in the sentence. Add one to set its dosage, frequency and status.'}
         </p>
         {pendingFrequencies.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
@@ -86,14 +92,29 @@ export default function TimedMedicationRows({
             {hasTiming && (
               <button
                 type="button"
-                onClick={() => onChange(seg.id, { frequency: null, status: null })}
-                aria-label={`Clear frequency and status for ${baseText(seg)}`}
-                title="Clear frequency and status"
+                onClick={() => onChange(seg.id, { frequency: null, status: null, dosage: null })}
+                aria-label={`Clear dosage, frequency and status for ${baseText(seg)}`}
+                title="Clear dosage, frequency and status"
                 className="shrink-0 p-1 rounded text-gray-400 hover:text-gray-700 hover:bg-gray-100"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <label htmlFor={`dosage-${seg.id}`} className="w-20 text-xs text-gray-500">
+              Dosage
+            </label>
+            <input
+              id={`dosage-${seg.id}`}
+              type="text"
+              value={seg.dosage ?? ''}
+              onChange={(e) => onChange(seg.id, { dosage: e.target.value || null })}
+              placeholder="for example 200mg"
+              maxLength={40}
+              className="w-56 border border-gray-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-brand-primary"
+            />
           </div>
 
           {frequencies.length > 0 && (
@@ -134,26 +155,20 @@ export default function TimedMedicationRows({
             })}
           </div>
 
-          {seg.status && (
+          {seg.status === 'withheld' && (
             <div className="flex flex-wrap items-center gap-1.5">
               <label htmlFor={`when-${seg.id}`} className="w-20 text-xs text-gray-500">
-                {seg.status === 'taken' ? 'Taken' : 'Last taken'}
+                Last taken
               </label>
               <input
                 id={`when-${seg.id}`}
-                type="text"
-                list={`when-options-${seg.id}`}
-                value={seg.when ?? ''}
-                onChange={(e) => onChange(seg.id, { when: e.target.value || null })}
-                placeholder="mane, nocte, or any time"
-                maxLength={40}
-                className="w-56 border border-gray-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-brand-primary"
+                type="date"
+                value={lastTakenToIsoDate(seg.when)}
+                onChange={(e) =>
+                  onChange(seg.id, { when: e.target.value ? formatLastTakenDate(e.target.value) : null })
+                }
+                className="border border-gray-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-brand-primary"
               />
-              <datalist id={`when-options-${seg.id}`}>
-                {WHEN_SUGGESTIONS.map((w) => (
-                  <option key={w} value={w} />
-                ))}
-              </datalist>
             </div>
           )}
         </div>

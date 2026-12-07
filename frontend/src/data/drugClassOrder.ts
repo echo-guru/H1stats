@@ -210,3 +210,75 @@ export const DEFAULT_TIMED_CLASSES: string[] = [
   'Calcium channel blocker (Verapamil / Diltiazem / Cardizem)',
   'Anti-arrhythmics',
 ]
+
+/** Test types that each have their own class order and timed-class ticks. */
+export type MedicationTestTypeId = 'se' | 'holter' | 'bp'
+
+export interface MedicationTestTypeInfo {
+  id: MedicationTestTypeId
+  label: string
+}
+
+export const MEDICATION_TEST_TYPES: MedicationTestTypeInfo[] = [
+  { id: 'se', label: 'SE' },
+  { id: 'holter', label: 'Holter' },
+  { id: 'bp', label: 'BP' },
+]
+
+export interface MedicationTestTypeSettings {
+  id: MedicationTestTypeId
+  label: string
+  classOrder: string[]
+  timedClasses: string[]
+}
+
+export function isMedicationTestTypeId(value: string | null | undefined): value is MedicationTestTypeId {
+  return value === 'se' || value === 'holter' || value === 'bp'
+}
+
+/** Built-in SE / Holter / BP settings until Medication settings has been saved for that test type. */
+export function defaultTestTypeSettings(): MedicationTestTypeSettings[] {
+  const order = MEDICATION_ORDER.map((c) => c.label)
+  return MEDICATION_TEST_TYPES.map((t) => ({
+    id: t.id,
+    label: t.label,
+    classOrder: [...order],
+    timedClasses: [...DEFAULT_TIMED_CLASSES],
+  }))
+}
+
+/** Read the API's testTypes array (or fall back to defaults). Unknown ids are ignored. */
+export function parseTestTypeSettings(raw: unknown): MedicationTestTypeSettings[] {
+  const defaults = defaultTestTypeSettings()
+  if (!Array.isArray(raw)) return defaults
+  const byId = new Map<string, MedicationTestTypeSettings>()
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const row = item as {
+      id?: unknown
+      label?: unknown
+      classOrder?: unknown
+      timedClasses?: unknown
+    }
+    const id = typeof row.id === 'string' ? row.id : null
+    if (!isMedicationTestTypeId(id)) continue
+    const orderLabels = Array.isArray(row.classOrder)
+      ? row.classOrder.filter((n): n is string => typeof n === 'string')
+      : []
+    const timed = Array.isArray(row.timedClasses)
+      ? row.timedClasses.filter((n): n is string => typeof n === 'string')
+      : []
+    byId.set(id, {
+      id,
+      label:
+        typeof row.label === 'string' && row.label.trim()
+          ? row.label
+          : MEDICATION_TEST_TYPES.find((t) => t.id === id)?.label ?? id,
+      classOrder: applyClassOrder(orderLabels.length > 0 ? orderLabels : MEDICATION_ORDER.map((c) => c.label)).map(
+        (c) => c.label,
+      ),
+      timedClasses: timed,
+    })
+  }
+  return defaults.map((d) => byId.get(d.id) ?? d)
+}

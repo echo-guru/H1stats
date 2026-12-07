@@ -5,9 +5,12 @@ import { Button } from '../components/ui/button'
 import {
   applyClassOrder,
   DEFAULT_FREQUENCIES,
-  DEFAULT_TIMED_CLASSES,
+  defaultTestTypeSettings,
   FREQUENT_MEDICATIONS,
   MEDICATION_ORDER,
+  parseTestTypeSettings,
+  type MedicationTestTypeId,
+  type MedicationTestTypeSettings,
 } from '../data/drugClassOrder'
 
 interface Row {
@@ -41,8 +44,7 @@ const fallbackLabel = MEDICATION_ORDER.find((c) => c.fallback)?.label ?? ''
 export default function AdminMedicationSettings() {
   const [tab, setTab] = useState<'common' | 'order' | 'frequencies'>('common')
   const [rows, setRows] = useState<Row[]>([])
-  const [classLabels, setClassLabels] = useState<string[]>(() => MEDICATION_ORDER.map((c) => c.label))
-  const [timedClasses, setTimedClasses] = useState<string[]>(DEFAULT_TIMED_CLASSES)
+  const [testTypes, setTestTypes] = useState<MedicationTestTypeSettings[]>(() => defaultTestTypeSettings())
   const [frequencyRows, setFrequencyRows] = useState<Row[]>([])
   const [savingFrequencies, setSavingFrequencies] = useState(false)
   const [frequencyError, setFrequencyError] = useState<string | null>(null)
@@ -51,9 +53,9 @@ export default function AdminMedicationSettings() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
-  const [savingOrder, setSavingOrder] = useState(false)
+  const [savingTestType, setSavingTestType] = useState<MedicationTestTypeId | null>(null)
   const [orderError, setOrderError] = useState<string | null>(null)
-  const [orderSaved, setOrderSaved] = useState(false)
+  const [orderSavedId, setOrderSavedId] = useState<MedicationTestTypeId | null>(null)
   const addRef = useRef<HTMLInputElement>(null)
   const pendingFocus = useRef(false)
 
@@ -64,8 +66,9 @@ export default function AdminMedicationSettings() {
         if (!res.ok) throw new Error(await readError(res, 'load'))
         return (await res.json()) as {
           commonMedications?: unknown
-          classOrder?: unknown
           frequencies?: unknown
+          testTypes?: unknown
+          classOrder?: unknown
           timedClasses?: unknown
         }
       })
@@ -74,16 +77,33 @@ export default function AdminMedicationSettings() {
           ? data.commonMedications.filter((n): n is string => typeof n === 'string')
           : [...FREQUENT_MEDICATIONS]
         setRows(names.map((name) => newRow(name)))
-        if (Array.isArray(data.classOrder)) {
-          const labels = data.classOrder.filter((n): n is string => typeof n === 'string')
-          if (labels.length > 0) setClassLabels(applyClassOrder(labels).map((c) => c.label))
-        }
         const frequencies = Array.isArray(data.frequencies)
           ? data.frequencies.filter((n): n is string => typeof n === 'string')
           : [...DEFAULT_FREQUENCIES]
         setFrequencyRows(frequencies.map((name) => newRow(name)))
-        if (Array.isArray(data.timedClasses)) {
-          setTimedClasses(data.timedClasses.filter((n): n is string => typeof n === 'string'))
+
+        if (Array.isArray(data.testTypes) && data.testTypes.length > 0) {
+          setTestTypes(parseTestTypeSettings(data.testTypes))
+        } else {
+          // Older API shape: a single class order / timed list meant SE.
+          const defaults = defaultTestTypeSettings()
+          const labels = Array.isArray(data.classOrder)
+            ? data.classOrder.filter((n): n is string => typeof n === 'string')
+            : []
+          const timed = Array.isArray(data.timedClasses)
+            ? data.timedClasses.filter((n): n is string => typeof n === 'string')
+            : [...defaults[0].timedClasses]
+          setTestTypes(
+            defaults.map((d) =>
+              d.id === 'se'
+                ? {
+                    ...d,
+                    classOrder: applyClassOrder(labels.length > 0 ? labels : d.classOrder).map((c) => c.label),
+                    timedClasses: timed,
+                  }
+                : d,
+            ),
+          )
         }
       })
       .catch((e: unknown) => {
@@ -182,59 +202,72 @@ export default function AdminMedicationSettings() {
     }
   }
 
-  const moveClass = (index: number, direction: -1 | 1) => {
-    setOrderSaved(false)
+  const updateTestType = (id: MedicationTestTypeId, patch: Partial<Pick<MedicationTestTypeSettings, 'classOrder' | 'timedClasses'>>) => {
+    setOrderSavedId(null)
     setOrderError(null)
-    setClassLabels((prev) => {
-      const next = index + direction
-      if (next < 0 || next >= prev.length) return prev
-      const copy = [...prev]
-      const [item] = copy.splice(index, 1)
-      copy.splice(next, 0, item)
-      return copy
-    })
+    setTestTypes((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)))
   }
 
-  const saveOrder = async () => {
-    setSavingOrder(true)
+  const moveClass = (id: MedicationTestTypeId, index: number, direction: -1 | 1) => {
+    const current = testTypes.find((t) => t.id === id)
+    if (!current) return
+    const next = index + direction
+    if (next < 0 || next >= current.classOrder.length) return
+    const copy = [...current.classOrder]
+    const [item] = copy.splice(index, 1)
+    copy.splice(next, 0, item)
+    updateTestType(id, { classOrder: copy })
+  }
+
+  const toggleTimed = (id: MedicationTestTypeId, label: string) => {
+    const current = testTypes.find((t) => t.id === id)
+    if (!current) return
+    const timedClasses = current.timedClasses.includes(label)
+      ? current.timedClasses.filter((l) => l !== label)
+      : [...current.timedClasses, label]
+    updateTestType(id, { timedClasses })
+  }
+
+  const saveTestType = async (id: MedicationTestTypeId) => {
+    const current = testTypes.find((t) => t.id === id)
+    if (!current) return
+    setSavingTestType(id)
     setOrderError(null)
-    setOrderSaved(false)
+    setOrderSavedId(null)
     try {
-      const [res, timedRes] = await Promise.all([
-        fetch('/api/medications/settings/class-order', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ classOrder: classLabels }),
+      const res = await fetch('/api/medications/settings/test-type', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          testType: current.id,
+          classOrder: current.classOrder,
+          timedClasses: current.timedClasses,
         }),
-        fetch('/api/medications/settings/timed-classes', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ timedClasses }),
-        }),
-      ])
+      })
       if (!res.ok) throw new Error(await readError(res, 'save'))
-      if (!timedRes.ok) throw new Error(await readError(timedRes, 'save'))
-      const timedData = (await timedRes.json()) as { timedClasses?: unknown }
-      if (Array.isArray(timedData.timedClasses)) {
-        setTimedClasses(timedData.timedClasses.filter((n): n is string => typeof n === 'string'))
+      const data = (await res.json()) as {
+        id?: unknown
+        label?: unknown
+        classOrder?: unknown
+        timedClasses?: unknown
       }
-      const data = (await res.json()) as { classOrder?: unknown }
-      const labels = Array.isArray(data.classOrder)
-        ? data.classOrder.filter((n): n is string => typeof n === 'string')
-        : classLabels
-      setClassLabels(applyClassOrder(labels).map((c) => c.label))
-      setOrderSaved(true)
+      const saved = parseTestTypeSettings([
+        {
+          id: typeof data.id === 'string' ? data.id : current.id,
+          label: typeof data.label === 'string' ? data.label : current.label,
+          classOrder: data.classOrder,
+          timedClasses: data.timedClasses,
+        },
+      ]).find((t) => t.id === id)
+      if (saved) {
+        setTestTypes((prev) => prev.map((t) => (t.id === id ? saved : t)))
+      }
+      setOrderSavedId(id)
     } catch (e) {
       setOrderError(e instanceof Error ? e.message : 'Could not save the class order')
     } finally {
-      setSavingOrder(false)
+      setSavingTestType(null)
     }
-  }
-
-  const toggleTimed = (label: string) => {
-    setOrderSaved(false)
-    setOrderError(null)
-    setTimedClasses((prev) => (prev.includes(label) ? prev.filter((l) => l !== label) : [...prev, label]))
   }
 
   const updateFrequency = (id: number, name: string) => {
@@ -374,8 +407,9 @@ export default function AdminMedicationSettings() {
           className="bg-white rounded-lg border border-brand-primary-border shadow-sm p-5 max-w-2xl space-y-4"
         >
           <p className="text-sm text-gray-600">
-            These appear as one-click buttons under the medication list, in this order. The sentence itself
-            still sorts into the Holter/SE categories. The name is written into the list as you type it here.
+            These appear as one-click buttons under the medication list, in this order. The sentence itself still
+            sorts by the class order for the chosen test type (SE, Holter or BP). The name is written into the list as
+            you type it here.
           </p>
 
           {loading ? (
@@ -448,71 +482,91 @@ export default function AdminMedicationSettings() {
           role="tabpanel"
           id="medication-settings-panel-order"
           aria-labelledby="medication-settings-tab-order"
-          className="bg-white rounded-lg border border-brand-primary-border shadow-sm p-5 max-w-2xl space-y-4"
+          className="space-y-4"
         >
-          <p className="text-sm text-gray-600">
-            The medication list sentence uses this order, first to last. Move a class up to list it sooner.
-            Medicines that match no class stay with {fallbackLabel || 'Other prescriptions'}, wherever that row sits.
+          <p className="text-sm text-gray-600 max-w-2xl">
+            Each test type has its own class order and Timed ticks. SE is the current clinic default. Holter and BP
+            start from the same built-in list until you save a different order. On the Medications page, pick the test
+            type before building the list.
           </p>
-          <p className="text-sm text-gray-600">
-            Tick <strong>Timed</strong> for classes whose medicines need a frequency (Mane, BD, Nocte) and a
-            taken or withheld status on the Medications page.
-          </p>
+
+          {orderError && <p className="text-sm text-red-700">{orderError}</p>}
 
           {loading ? (
             <p className="text-sm text-gray-500">Loading…</p>
           ) : (
-            <ol className="space-y-2">
-              {classLabels.map((label, index) => (
-                <li key={label} className="flex items-center gap-2">
-                  <span className="w-6 text-right text-xs text-gray-400">{index + 1}</span>
-                  <span className="flex-1 text-sm text-gray-900">
-                    {label}
-                    {label === fallbackLabel && (
-                      <span className="ml-2 text-xs text-gray-500">Unmatched medicines</span>
-                    )}
-                  </span>
-                  <label className="flex shrink-0 items-center gap-1.5 text-xs text-gray-600">
-                    <input
-                      type="checkbox"
-                      checked={timedClasses.includes(label)}
-                      onChange={() => toggleTimed(label)}
-                      className="h-4 w-4 rounded border-gray-300 text-brand-primary focus:ring-brand-primary"
-                    />
-                    Timed
-                  </label>
-                  <button
+            <div className="grid gap-4 xl:grid-cols-3">
+              {testTypes.map((testType) => (
+                <div
+                  key={testType.id}
+                  className="bg-white rounded-lg border border-brand-primary-border shadow-sm p-5 space-y-4"
+                >
+                  <div>
+                    <h3 className="text-base font-semibold text-brand-accent">{testType.label}</h3>
+                    <p className="text-xs text-gray-500 mt-1">
+                      Move a class up to list it sooner. Tick Timed for frequency and taken/withheld options.
+                      Unmatched medicines stay with {fallbackLabel || 'Other prescriptions'}.
+                    </p>
+                  </div>
+
+                  <ol className="space-y-2">
+                    {testType.classOrder.map((label, index) => (
+                      <li key={label} className="flex items-center gap-2">
+                        <span className="w-5 text-right text-xs text-gray-400">{index + 1}</span>
+                        <span className="flex-1 text-sm text-gray-900 min-w-0">
+                          <span className="break-words">{label}</span>
+                          {label === fallbackLabel && (
+                            <span className="ml-2 text-xs text-gray-500">Unmatched</span>
+                          )}
+                        </span>
+                        <label className="flex shrink-0 items-center gap-1 text-xs text-gray-600">
+                          <input
+                            type="checkbox"
+                            checked={testType.timedClasses.includes(label)}
+                            onChange={() => toggleTimed(testType.id, label)}
+                            className="h-4 w-4 rounded border-gray-300 text-brand-primary focus:ring-brand-primary"
+                          />
+                          Timed
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => moveClass(testType.id, index, -1)}
+                          disabled={index === 0}
+                          aria-label={`Move ${label} up for ${testType.label}`}
+                          className="p-2 rounded-md border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-30"
+                        >
+                          <ChevronUp className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveClass(testType.id, index, 1)}
+                          disabled={index === testType.classOrder.length - 1}
+                          aria-label={`Move ${label} down for ${testType.label}`}
+                          className="p-2 rounded-md border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-30"
+                        >
+                          <ChevronDown className="h-4 w-4" />
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+
+                  {orderSavedId === testType.id && !orderError && (
+                    <p className="text-sm text-brand-primary">Saved. Open Medications and choose {testType.label} to use this order.</p>
+                  )}
+
+                  <Button
                     type="button"
-                    onClick={() => moveClass(index, -1)}
-                    disabled={index === 0}
-                    aria-label={`Move ${label} up`}
-                    className="p-2 rounded-md border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-30"
+                    variant="brand"
+                    onClick={() => void saveTestType(testType.id)}
+                    disabled={savingTestType !== null}
                   >
-                    <ChevronUp className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => moveClass(index, 1)}
-                    disabled={index === classLabels.length - 1}
-                    aria-label={`Move ${label} down`}
-                    className="p-2 rounded-md border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-30"
-                  >
-                    <ChevronDown className="h-4 w-4" />
-                  </button>
-                </li>
+                    <Save className="h-4 w-4 mr-1" />
+                    {savingTestType === testType.id ? 'Saving…' : `Save ${testType.label}`}
+                  </Button>
+                </div>
               ))}
-            </ol>
+            </div>
           )}
-
-          {orderError && <p className="text-sm text-red-700">{orderError}</p>}
-          {orderSaved && !orderError && (
-            <p className="text-sm text-brand-primary">Saved. Open Medications to use this order.</p>
-          )}
-
-          <Button type="button" variant="brand" onClick={() => void saveOrder()} disabled={loading || savingOrder}>
-            <Save className="h-4 w-4 mr-1" />
-            {savingOrder ? 'Saving…' : 'Save'}
-          </Button>
         </section>
       )}
 
@@ -525,7 +579,8 @@ export default function AdminMedicationSettings() {
         >
           <p className="text-sm text-gray-600">
             The frequency choices for timed medications, in the order they appear on the Medications page, for
-            example Mane, BD, Nocte. Leave a medication without a frequency if it is not known.
+            example mane, BD, nocte. Leave a medication without a frequency if it is not known. Frequencies are shared
+            across SE, Holter and BP.
           </p>
 
           {loading ? (
