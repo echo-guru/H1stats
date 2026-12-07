@@ -72,7 +72,37 @@ public class MedicationsController : ControllerBase
         {
             commonMedications = _settings.GetCommonMedications(),
             classOrder = _settings.GetClassOrder(),
+            frequencies = _settings.GetFrequencies(),
+            timedClasses = _settings.GetTimedClasses(),
         });
+
+    [HttpPut("settings/frequencies")]
+    public IActionResult SaveFrequencies([FromBody] FrequenciesRequest? request)
+    {
+        try
+        {
+            var saved = _settings.SaveFrequencies(request?.Frequencies);
+            return Ok(new { frequencies = saved });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPut("settings/timed-classes")]
+    public IActionResult SaveTimedClasses([FromBody] TimedClassesRequest? request)
+    {
+        try
+        {
+            var saved = _settings.SaveTimedClasses(request?.TimedClasses);
+            return Ok(new { timedClasses = saved });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
 
     [HttpPut("settings/class-order")]
     public IActionResult SaveClassOrder([FromBody] ClassOrderRequest? request)
@@ -161,4 +191,14 @@ public sealed class CommonMedicationsRequest
 public sealed class ClassOrderRequest
 {
     public List<string>? ClassOrder { get; set; }
+}
+
+public sealed class FrequenciesRequest
+{
+    public List<string>? Frequencies { get; set; }
+}
+
+public sealed class TimedClassesRequest
+{
+    public List<string>? TimedClasses { get; set; }
 }

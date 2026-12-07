@@ -39,6 +39,23 @@ public sealed class MedicationSettingsStore : IMedicationSettingsStore
         "Puffers",
     ];
 
+    public static readonly IReadOnlyList<string> DefaultFrequencies =
+    [
+        "mane",
+        "BD",
+        "nocte",
+    ];
+
+    public static readonly IReadOnlyList<string> DefaultTimedClasses =
+    [
+        "Beta-blockers",
+        "Calcium channel blocker (Verapamil / Diltiazem / Cardizem)",
+        "Anti-arrhythmics",
+    ];
+
+    public const int MaxFrequencies = 12;
+    public const int MaxFrequencyLength = 20;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -95,6 +112,132 @@ public sealed class MedicationSettingsStore : IMedicationSettingsStore
         }
 
         return clean;
+    }
+
+    public IReadOnlyList<string> GetFrequencies()
+    {
+        lock (_gate)
+        {
+            var loaded = Read();
+            // Null means never saved. An empty list is a deliberate choice of no frequencies.
+            if (loaded?.Frequencies is null) return DefaultFrequencies;
+            return CleanFrequencies(loaded.Frequencies, strict: false);
+        }
+    }
+
+    public IReadOnlyList<string> SaveFrequencies(IReadOnlyList<string>? names)
+    {
+        var clean = CleanFrequencies(names, strict: true);
+        lock (_gate)
+        {
+            var current = Read() ?? new StoredSettings();
+            current.Frequencies = clean;
+            Write(current);
+        }
+
+        return clean;
+    }
+
+    public IReadOnlyList<string> GetTimedClasses()
+    {
+        lock (_gate)
+        {
+            var loaded = Read();
+            if (loaded?.TimedClasses is null) return DefaultTimedClasses;
+            return NormalizeTimedClasses(loaded.TimedClasses, strict: false);
+        }
+    }
+
+    public IReadOnlyList<string> SaveTimedClasses(IReadOnlyList<string>? labels)
+    {
+        var clean = NormalizeTimedClasses(labels, strict: true);
+        lock (_gate)
+        {
+            var current = Read() ?? new StoredSettings();
+            current.TimedClasses = clean;
+            Write(current);
+        }
+
+        return clean;
+    }
+
+    /// <summary>
+    /// Keep only built-in class labels, in built-in order. Strict mode rejects unknown names and blanks.
+    /// </summary>
+    private static List<string> NormalizeTimedClasses(IReadOnlyList<string>? labels, bool strict)
+    {
+        if (labels is null)
+        {
+            if (strict) throw new ArgumentException("Send the timed class list.");
+            return DefaultTimedClasses.ToList();
+        }
+
+        var canonical = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var label in DefaultClassOrder)
+            canonical[label] = label;
+
+        var chosen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in labels)
+        {
+            var name = (raw ?? "").Trim();
+            if (name.Length == 0)
+            {
+                if (strict) throw new ArgumentException("Each timed class needs a name.");
+                continue;
+            }
+
+            if (!canonical.TryGetValue(name, out var known))
+            {
+                if (strict) throw new ArgumentException($"\"{name}\" is not a medication class.");
+                continue;
+            }
+
+            chosen.Add(known);
+        }
+
+        return DefaultClassOrder.Where(chosen.Contains).ToList();
+    }
+
+    private static List<string> CleanFrequencies(IReadOnlyList<string>? names, bool strict)
+    {
+        if (names is null)
+        {
+            if (strict) throw new ArgumentException("Send the frequency list.");
+            return DefaultFrequencies.ToList();
+        }
+
+        if (strict && names.Count > MaxFrequencies)
+            throw new ArgumentException($"Keep the frequency list to {MaxFrequencies} items or fewer.");
+
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in names)
+        {
+            if (result.Count >= MaxFrequencies) break;
+            var name = (raw ?? "").Trim();
+            if (name.Length == 0)
+            {
+                if (strict) throw new ArgumentException("Each frequency needs a name.");
+                continue;
+            }
+
+            if (name.Length > MaxFrequencyLength)
+            {
+                if (strict)
+                    throw new ArgumentException($"\"{name}\" is too long. Use {MaxFrequencyLength} characters or fewer.");
+                name = name[..MaxFrequencyLength].Trim();
+            }
+
+            if (!seen.Add(name))
+            {
+                if (strict) throw new ArgumentException($"\"{name}\" is listed more than once.");
+                continue;
+            }
+
+            result.Add(name);
+        }
+
+        return result;
     }
 
     private StoredSettings? Read()
@@ -219,5 +362,7 @@ public sealed class MedicationSettingsStore : IMedicationSettingsStore
     {
         public List<string>? CommonMedications { get; set; }
         public List<string>? ClassOrder { get; set; }
+        public List<string>? Frequencies { get; set; }
+        public List<string>? TimedClasses { get; set; }
     }
 }

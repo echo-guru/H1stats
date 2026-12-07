@@ -3,6 +3,9 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Check, ChevronRight, ClipboardList, Copy, Info, Loader2, Pill, Plus, Search, X } from 'lucide-react'
 import {
   applyClassOrder,
+  categoryForMedication,
+  DEFAULT_FREQUENCIES,
+  DEFAULT_TIMED_CLASSES,
   FREQUENT_MEDICATIONS,
   MEDICATION_ORDER,
   rankForMedication,
@@ -10,6 +13,7 @@ import {
 } from '../data/drugClassOrder'
 import { useAuth } from '../contexts/AuthContext'
 import MedicationPbsInfo, { type PbsInfo } from '../components/MedicationPbsInfo'
+import TimedMedicationRows from '../components/TimedMedicationRows'
 import {
   addSegment,
   formatMedicationName,
@@ -17,7 +21,9 @@ import {
   withFullStop,
   makeSegment,
   reconcileSegments,
+  setTiming,
   type MedSegment,
+  type MedTiming,
 } from '../utils/medicationList'
 
 type ConceptType = 'mp' | 'mpuu' | 'tp' | 'tpuu' | 'mpp' | 'tpp' | 'ctpp'
@@ -175,9 +181,11 @@ async function copyToClipboard(text: string): Promise<boolean> {
 interface BuilderState {
   text: string
   segments: MedSegment[]
+  /** The medication added most recently. Its frequency and status box is the only one shown. */
+  activeId: string | null
 }
 
-const EMPTY_BUILDER: BuilderState = { text: '', segments: [] }
+const EMPTY_BUILDER: BuilderState = { text: '', segments: [], activeId: null }
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -247,6 +255,8 @@ export default function Medications() {
   const [listCopied, setListCopied] = useState(false)
   const [commonMedications, setCommonMedications] = useState<string[]>(FREQUENT_MEDICATIONS)
   const [medicationOrder, setMedicationOrder] = useState<MedicationCategory[]>(MEDICATION_ORDER)
+  const [frequencies, setFrequencies] = useState<string[]>(DEFAULT_FREQUENCIES)
+  const [timedClasses, setTimedClasses] = useState<string[]>(DEFAULT_TIMED_CLASSES)
 
   const inputRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<number | null>(null)
@@ -276,7 +286,11 @@ export default function Medications() {
       .then((s) => setStatus(s))
       .catch(() => undefined)
     fetch('/api/medications/settings', { signal: controller.signal })
-      .then((r) => (r.ok ? (r.json() as Promise<{ commonMedications?: unknown; classOrder?: unknown }>) : null))
+      .then((r) =>
+        r.ok
+          ? (r.json() as Promise<{ commonMedications?: unknown; classOrder?: unknown; frequencies?: unknown; timedClasses?: unknown }>)
+          : null,
+      )
       .then((data) => {
         if (!data) return
         if (Array.isArray(data.commonMedications)) {
@@ -287,6 +301,12 @@ export default function Medications() {
         if (Array.isArray(data.classOrder)) {
           const labels = data.classOrder.filter((n): n is string => typeof n === 'string' && n.trim().length > 0)
           if (labels.length > 0) setMedicationOrder(applyClassOrder(labels))
+        }
+        if (Array.isArray(data.frequencies)) {
+          setFrequencies(data.frequencies.filter((n): n is string => typeof n === 'string' && n.trim().length > 0))
+        }
+        if (Array.isArray(data.timedClasses)) {
+          setTimedClasses(data.timedClasses.filter((n): n is string => typeof n === 'string'))
         }
       })
       .catch(() => undefined)
@@ -438,15 +458,23 @@ export default function Medications() {
     return builder.segments.some((s) => s.text.toLowerCase().includes(needle) || s.name.toLowerCase().includes(needle))
   }
 
+  /** Medications in a timed class get frequency and taken/withheld options. */
+  const isTimed = (classes: { label: string; term: string }[], names: string[]) => {
+    const category = categoryForMedication(classes, names, medicationOrder)
+    return !!category && timedClasses.includes(category.label)
+  }
+
   const addFrequent = (name: string) => {
     if (frequentInList(name)) return
     setBuilderError(null)
     const rank = rankForMedication([], [name], medicationOrder)
+    const timed = isTimed([], [name])
+    const added = makeSegment(name, [], rank, timed)
     setBuilder((prev) => {
       const needle = name.trim().toLowerCase()
       if (prev.segments.some((s) => s.text.toLowerCase().includes(needle))) return prev
-      const segments = addSegment(prev.segments, makeSegment(name, [], rank))
-      return { segments, text: joinSegments(segments) }
+      const segments = addSegment(prev.segments, added)
+      return { segments, text: joinSegments(segments), activeId: added.id }
     })
   }
 
@@ -489,10 +517,12 @@ export default function Medications() {
 
       const text = formatMedicationName(name)
       const rank = rankForMedication(classes, matchNames, medicationOrder)
+      const timed = isTimed(classes, matchNames)
+      const added = makeSegment(text, codes, rank, timed)
       setBuilder((prev) => {
         if (prev.segments.some((s) => codes.some((c) => s.codes.includes(c)))) return prev
-        const segments = addSegment(prev.segments, makeSegment(text, codes, rank))
-        return { segments, text: joinSegments(segments) }
+        const segments = addSegment(prev.segments, added)
+        return { segments, text: joinSegments(segments), activeId: added.id }
       })
     } catch (e) {
       setBuilderError(e instanceof Error ? e.message : 'Could not add medication')
@@ -506,7 +536,29 @@ export default function Medications() {
   }
 
   const onBuilderTextChange = (value: string) => {
-    setBuilder((prev) => ({ text: value, segments: reconcileSegments(value, prev.segments) }))
+    setBuilder((prev) => ({
+      ...prev,
+      text: value,
+      segments: reconcileSegments(value, prev.segments, frequencies),
+    }))
+  }
+
+  /** Set the frequency and/or status of one timed medication from its chips. */
+  const updateTiming = (id: string, patch: Partial<MedTiming>) => {
+    setBuilder((prev) => {
+      const segments = prev.segments.map((s) => (s.id === id ? setTiming(s, patch) : s))
+      return { ...prev, segments, text: joinSegments(segments) }
+    })
+  }
+
+  /** Mark every timed medication with this frequency as taken. Withheld ones are left alone. */
+  const markAllTaken = (frequency: string) => {
+    setBuilder((prev) => {
+      const segments = prev.segments.map((s) =>
+        s.timed && s.frequency === frequency && s.status === null ? setTiming(s, { status: 'taken' }) : s,
+      )
+      return { ...prev, segments, text: joinSegments(segments) }
+    })
   }
 
   const clearBuilder = () => {
@@ -628,6 +680,14 @@ export default function Medications() {
           className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-brand-primary resize-y"
           spellCheck={false}
           aria-label="Medication list text"
+        />
+
+        <TimedMedicationRows
+          timedSegments={builder.segments.filter((s) => s.timed)}
+          activeSegment={builder.segments.find((s) => s.id === builder.activeId && s.timed) ?? null}
+          frequencies={frequencies}
+          onChange={updateTiming}
+          onMarkAllTaken={markAllTaken}
         />
 
         <div>

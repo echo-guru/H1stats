@@ -6,9 +6,20 @@ export interface VersionEntry {
 }
 
 /** Current product version shown in Settings and System Health. */
-export const APP_VERSION = '1.13.0'
+export const APP_VERSION = '1.14.0'
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.14.0',
+    date: '7 Dec 2026',
+    title: 'Timed medications for Holter and SE lists',
+    changes: [
+      'Timed classes (beta blockers, calcium channel blockers and anti-arrhythmics by default) show a frequency and taken/withheld box for the medication just added. Earlier boxes close when the next drug is added. Frequency and status are optional, so a name-only entry is fine when nothing more is known.',
+      'Taken doses read “(taken nocte)”; withheld doses read “(taken last nocte)”. A “when” field accepts mane, nocte or free text. Bulk “All … taken” buttons mark pending doses for a frequency.',
+      'Medication settings has a Frequencies tab, and Class order has a Timed tick box per class.',
+      'Adding a medicine with + drops the dosage form from the name, so “Betaloc 100 mg tablet” is listed as “Betaloc 100 mg”.',
+    ],
+  },
   {
     version: '1.13.0',
     date: '2 Dec 2026',

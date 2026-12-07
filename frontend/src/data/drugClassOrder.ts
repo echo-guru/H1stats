@@ -162,6 +162,26 @@ export function applyClassOrder(labels: string[]): MedicationCategory[] {
 }
 
 /**
+ * The category a medication falls into: the first category (top to bottom) it matches, or the fallback.
+ * `names` are the texts to match keywords against (medicine name, ingredient names, ...).
+ */
+export function categoryForMedication(
+  classes: DrugClassLike[],
+  names: string[],
+  order: MedicationCategory[] = MEDICATION_ORDER,
+): MedicationCategory | undefined {
+  const labels = classes.map((c) => c.label.trim().toLowerCase())
+  const haystack = names.filter(Boolean).join(' | ')
+
+  for (const cat of order) {
+    if (cat.fallback) continue
+    if (cat.classes?.some((c) => labels.includes(c.trim().toLowerCase()))) return cat
+    if (cat.keywords?.some((k) => keywordMatches(haystack, k))) return cat
+  }
+  return order.find((c) => c.fallback)
+}
+
+/**
  * Sort rank for a medication: the position of the first category it matches.
  * `names` are the texts to match keywords against (medicine name, ingredient names, ...).
  */
@@ -170,17 +190,23 @@ export function rankForMedication(
   names: string[],
   order: MedicationCategory[] = MEDICATION_ORDER,
 ): number {
-  const labels = classes.map((c) => c.label.trim().toLowerCase())
-  const haystack = names.filter(Boolean).join(' | ')
-
   let fallback = order.findIndex((c) => c.fallback)
   if (fallback < 0) fallback = order.length
 
-  for (let i = 0; i < order.length; i++) {
-    const cat = order[i]
-    if (cat.fallback) continue
-    if (cat.classes?.some((c) => labels.includes(c.trim().toLowerCase()))) return i
-    if (cat.keywords?.some((k) => keywordMatches(haystack, k))) return i
-  }
-  return fallback
+  const cat = categoryForMedication(classes, names, order)
+  const index = cat ? order.indexOf(cat) : -1
+  return index >= 0 ? index : fallback
 }
+
+/** Frequencies offered on timed medications until Medication settings has been saved. */
+export const DEFAULT_FREQUENCIES: string[] = ['mane', 'BD', 'nocte']
+
+/**
+ * Categories whose medications get frequency and taken/withheld options. Labels must match the category
+ * labels above. Used until Medication settings has been saved.
+ */
+export const DEFAULT_TIMED_CLASSES: string[] = [
+  'Beta-blockers',
+  'Calcium channel blocker (Verapamil / Diltiazem / Cardizem)',
+  'Anti-arrhythmics',
+]
